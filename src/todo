@@ -1,0 +1,34 @@
+2.  Add USB 3.0 Mass Storage
+3.  Add Nvme Support
+4.  Add USB 1.x Support
+5.  Add GPU Driver
+6.  Finish ProcFS
+8.  Add Sysfs
+9.  Add Socketfs
+10. Add Userspace
+14. Make Hybrid ISO(CDROM + HDA + Floppy)
+17. Add Loop Device
+18. Add Ext4
+19. Add EXFAT
+20. Add Fat12
+21. Add Fat16 (never NTFS)
+22. Make Website for OS and sell ts
+23. Optional Custom Display Server and Desktop Enviroment
+
+Deadline 2028
+
+Done:
+Textmode Support
+Framebuffer Support
+Own Bootloader(MBR)
+Fat32 Support
+Simple ProcFS
+Simple TMPFS
+Higher Half Support
+Atom Simulation
+Own Shell
+TSS
+TSC
+Stable Heap
+ELF Loader
+Working VFS

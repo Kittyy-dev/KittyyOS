@@ -1,0 +1,12 @@
+# Build files
+*.img
+*.bin
+*.o
+*.elf
+*.iso
+
+# Python
+*.py
+__pycache__/
+*.pyc
+
