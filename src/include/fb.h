@@ -14,6 +14,8 @@ typedef struct {
     uint8_t  bpp;
     uint32_t physbase;
 
+    volatile uint8_t *base;
+
     uint8_t *backbuffer;
     uint32_t backbuffer_size;
 } FBInfo;

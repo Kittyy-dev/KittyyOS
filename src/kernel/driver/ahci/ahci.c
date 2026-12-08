@@ -11,6 +11,7 @@
 #include <colors.h>
 #include <paging.h>
 #include <storage.h>
+#include <hhdm.h>
 
 uint64_t abar = 0;
 static volatile HBA_MEM *hba = 0;

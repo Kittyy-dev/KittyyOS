@@ -8,6 +8,13 @@ BOOT_FB_CTRL equ BOOT_INFO_ADDR + 0x20
 BOOT_FB_MODE equ BOOT_INFO_ADDR + 0x220
 BOOT_FB_OEM  equ BOOT_INFO_ADDR + 0x320
 BOOT_E820     equ BOOT_INFO_ADDR + 0x420
+BOOT_FB_PDPTE equ BOOT_INFO_ADDR + 0xA48
+
+FB_PD_ADDR equ 0x77000
+
+BOOT_FB_PITCH equ BOOT_INFO_ADDR + 0xA30
+BOOT_FB_VIRT equ BOOT_INFO_ADDR + 0xA38
+BOOT_FB_SIZE equ BOOT_INFO_ADDR + 0xA40
 
 HIGH_PDPT_ADDR equ 0x73000
 HIGH_PD_ADDR   equ 0x74000
@@ -19,6 +26,8 @@ PML4_ADDR     equ 0x70000
 PDPT_ADDR     equ 0x71000
 PD_ADDR       equ 0x72000
 HIGH_PT_ADDR equ 0x75000
+
+USER_PT_ADDR equ 0x76000
 
 KERNEL_ELF_BUFFER equ 0x80000
 
@@ -47,8 +56,8 @@ start:
     call get_fb_info
     call vesa_string
     call get_fb_mode_info
-    ; call set_fb_mode
-    call set_text_mode
+    call set_fb_mode
+    ; call set_text_mode
     call init_boot_info
     call fat12_find_partition
     call save_boot_partition_lba
@@ -719,11 +728,14 @@ init_boot_info:
     movzx eax, word [es:BOOT_FB_MODE + 0x14]
     mov [es:BOOT_INFO_ADDR + 0x10], eax
 
-    movzx eax, word [es:BOOT_FB_MODE + 0x19]
+    movzx eax, byte [es:BOOT_FB_MODE + 0x19]
     mov [es:BOOT_INFO_ADDR + 0x14], eax
 
     mov eax, [es:BOOT_FB_MODE + 0x28]
     mov [es:BOOT_INFO_ADDR + 0x18], eax
+
+    movzx eax, word [es:BOOT_FB_MODE + 0x10]
+    mov [es:BOOT_FB_PITCH], eax
 
     mov al, [boot_drive]
     mov [es:BOOT_INFO_ADDR + 0xA20], al
@@ -819,88 +831,154 @@ protected_mode_entry:
     ; Enter 64-bit code segment
     jmp 0x18:(STAGE2_BASE + long_mode_entry)
 
+setup_fb_mapping:
+    pushad
+
+    mov dword [BOOT_FB_VIRT], 0
+    mov dword [BOOT_FB_VIRT + 4], 0
+    mov dword [BOOT_FB_SIZE], 0
+
+    mov dword [BOOT_FB_PDPTE], 0
+    mov dword [BOOT_FB_PDPTE + 4], 0
+
+    cmp dword [BOOT_INFO_ADDR + 0x08], 1
+    jne .done
+
+    cld
+    mov edi, FB_PD_ADDR
+    xor eax, eax
+    mov ecx, 1024
+    rep stosd
+
+    mov eax, FB_PD_ADDR
+    or eax, 0x003
+    mov [HIGH_PDPT_ADDR + 509 * 8], eax
+    mov dword [HIGH_PDPT_ADDR + 509 * 8 + 4], 0
+
+    mov eax, [BOOT_INFO_ADDR + 0x18]
+    mov ebx, eax
+    and ebx, 0x001FFFFF
+    and eax, 0xFFE00000
+
+    movzx ecx, word [BOOT_FB_MODE + 0x10]
+    movzx edx, word [BOOT_FB_MODE + 0x14]
+    imul ecx, edx
+    mov [BOOT_FB_SIZE], ecx
+
+    add ecx, ebx
+    add ecx, 0x1FFFFF
+    shr ecx, 21
+    jz .done
+    cmp ecx, 512
+    jbe .count_ok
+    mov ecx, 512
+
+.count_ok:
+
+    xor esi, esi
+    mov edi, FB_PD_ADDR
+
+.map_fb_2m:
+    mov edx, eax
+    or edx, 0x9B
+    mov [edi], edx
+    mov [edi + 4], esi
+
+    add eax, 0x200000
+    adc esi, 0
+    add edi, 8
+    loop .map_fb_2m
+
+    lea eax, [ebx + 0x40000000]
+    mov [BOOT_FB_VIRT], eax
+    mov dword [BOOT_FB_VIRT + 4], 0xFFFFFFFF
+
+    mov dword [BOOT_FB_PDPTE], FB_PD_ADDR | 0x003
+
+.done:
+    popad
+    ret
 
 setup_paging:
-    ; Clear PML4
     mov edi, PML4_ADDR
     xor eax, eax
     mov ecx, 512
 
 .clear_pml4:
-    mov [edi], eax
-    mov [edi + 4], eax
+    mov dword [edi], eax
+    mov dword [edi + 4], eax
     add edi, 8
     loop .clear_pml4
 
-    ; Clear PDPT
     mov edi, PDPT_ADDR
     xor eax, eax
     mov ecx, 512
 
 .clear_pdpt:
-    mov [edi], eax
-    mov [edi + 4], eax
+    mov dword [edi], eax
+    mov dword [edi + 4], eax
     add edi, 8
     loop .clear_pdpt
 
-    ; Clear normal PD
     mov edi, PD_ADDR
     xor eax, eax
     mov ecx, 512
 
 .clear_pd:
-    mov [edi], eax
-    mov [edi + 4], eax
+    mov dword [edi], eax
+    mov dword [edi + 4], eax
     add edi, 8
     loop .clear_pd
 
-    ; Clear HIGH_PDPT
     mov edi, HIGH_PDPT_ADDR
     xor eax, eax
     mov ecx, 512
 
 .clear_high_pdpt:
-    mov [edi], eax
-    mov [edi + 4], eax
+    mov dword [edi], eax
+    mov dword [edi + 4], eax
     add edi, 8
     loop .clear_high_pdpt
 
-    ; Clear HIGH_PD
     mov edi, HIGH_PD_ADDR
     xor eax, eax
     mov ecx, 512
 
 .clear_high_pd:
-    mov [edi], eax
-    mov [edi + 4], eax
+    mov dword [edi], eax
+    mov dword [edi + 4], eax
     add edi, 8
     loop .clear_high_pd
 
-    ; Clear HIGH_PT
     mov edi, HIGH_PT_ADDR
     xor eax, eax
     mov ecx, 512
 
 .clear_high_pt:
-    mov [edi], eax
-    mov [edi + 4], eax
+    mov dword [edi], eax
+    mov dword [edi + 4], eax
     add edi, 8
     loop .clear_high_pt
 
-    ; Identity mapping: first 1 GiB
+    mov edi, USER_PT_ADDR
+    xor eax, eax
+    mov ecx, 1024
+    cld
+    rep stosd
+
     mov edi, PML4_ADDR
     mov eax, PDPT_ADDR
-    or eax, 0x003
+    or eax, 0x007
     mov [edi], eax
     mov dword [edi + 4], 0
 
+    ; PDPT[0] -> PD
     mov edi, PDPT_ADDR
     mov eax, PD_ADDR
-    or eax, 0x003
+    or eax, 0x007
     mov [edi], eax
     mov dword [edi + 4], 0
 
-    ; 512 x 2 MiB identity pages
     mov edi, PD_ADDR
     xor eax, eax
     mov ecx, 512
@@ -916,9 +994,19 @@ setup_paging:
     add edi, 8
     loop .map_identity_2m
 
-    ; Higher Half:
-    ; Virtual  0xFFFFFFFF80000000
-    ; Physical 0x00100000
+    mov edi, PD_ADDR + (2 * 8)
+
+    mov eax, USER_PT_ADDR
+    or eax, 0x007
+    mov [edi], eax
+    mov dword [edi + 4], 0
+
+    mov edi, USER_PT_ADDR
+
+    mov eax, 0x400000
+    or eax, 0x005
+    mov [edi], eax
+    mov dword [edi + 4], 0
 
     ; PML4[511] -> HIGH_PDPT
     mov edi, PML4_ADDR + (511 * 8)
@@ -941,8 +1029,6 @@ setup_paging:
     mov [edi], eax
     mov dword [edi + 4], 0
 
-    ; Map 512 x 4 KiB pages:
-    ; 0xFFFFFFFF80000000 -> 0x00100000
     mov edi, HIGH_PT_ADDR
     mov eax, 0x00100000
     mov ecx, 512
@@ -958,7 +1044,8 @@ setup_paging:
     add edi, 8
     loop .map_high_4k
 
-    ; Load PML4
+    call setup_fb_mapping
+
     mov eax, PML4_ADDR
     mov cr3, eax
 
@@ -990,33 +1077,66 @@ long_mode_entry:
 
     mov rsp, 0x9F000
 
-    mov rbx, KERNEL_ELF_BUFFER
-    mov rax, [rbx + 0x20]
-    add rbx, rax
+    ; ELF Header
+    mov r14, KERNEL_ELF_BUFFER
 
+    ; Program Header Table
+    mov rbx, [r14 + 0x20]
+    add rbx, r14
+
+    ; e_phentsize
+    movzx r13d, word [r14 + 0x36]
+
+    ; e_phnum
+    movzx r12d, word [r14 + 0x38]
+
+    cmp r13d, 56
+    jb .fail
+
+    test r12d, r12d
+    jz .fail
+
+.load_segments:
     cmp dword [rbx], 1
-    jne .fail
+    jne .next_segment
 
-    mov rsi, KERNEL_ELF_BUFFER
+    mov rax, [rbx + 0x20]
+    cmp rax, [rbx + 0x28]
+    ja .fail
 
+    mov rsi, r14
     add rsi, [rbx + 0x08]
+
     mov rdi, [rbx + 0x18]
+
     mov rcx, [rbx + 0x20]
     cld
     rep movsb
 
+    cmp dword [rbx + 0x18], 0x400000
+    jne .next_segment
+
+    mov rax, [0x400000]
+
     mov rcx, [rbx + 0x28]
     sub rcx, [rbx + 0x20]
-    xor al, al
+
+    xor eax, eax
     rep stosb
 
-    mov rax, [KERNEL_ELF_BUFFER + 0x18]
-    ; hlt
+.next_segment:
+    add rbx, r13
+    dec r12
+    jnz .load_segments
+
+    ; Kernel Entry Point
+    mov rax, [r14 + 0x18]
     jmp rax
 
 .fail:
-    mov rax, 1
+    cli
     hlt
+    jmp .fail
 
 e820_entries: dw 0
 

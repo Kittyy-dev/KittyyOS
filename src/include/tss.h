@@ -1,6 +1,7 @@
 #ifndef TSS_H
 #define TSS_H
 
+#include <gdt.h>
 #include <stdint.h>
 
 struct __attribute__((packed)) tss {
@@ -25,5 +26,7 @@ struct __attribute__((packed)) tss {
 
     uint16_t iomap_base;
 };
+
+_Static_assert(sizeof(struct tss) == 104, "Invalid 64-bit TSS size");
 
 #endif

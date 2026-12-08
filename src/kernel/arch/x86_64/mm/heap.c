@@ -1,3 +1,4 @@
+#include <paging.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <stdbool.h>
@@ -6,18 +7,88 @@
 #include <pmm.h>
 #include <kprint.h>
 #include <panic.h>
+#include <hhdm.h>
 
 static heap_block_t *heap_head;
-static size_t used_bytes;
-static uint8_t *heap_base = NULL;
-static size_t heap_capacity = 0;
-static uint64_t heap_phys = 0;
-
 static heap_block_t *first_block = NULL;
+
+static size_t heap_capacity = 0;
 static size_t used_bytes = 0;
+
+static uint8_t *heap_base = NULL;
+
+static uint64_t heap_phys = 0;
 
 static size_t align_up(size_t n) {
     return (n + HEAP_ALIGN - 1) & ~(size_t)(HEAP_ALIGN - 1);
+}
+
+size_t heap_used(void) {
+    return used_bytes;
+}
+
+size_t heap_free(void) {
+    if (heap_capacity < used_bytes) {
+        return 0;
+    }
+
+    return heap_capacity - used_bytes;
+}
+
+size_t heap_size(void) {
+    return heap_capacity;
+}
+
+bool heap_expand(size_t minimum_size) {
+    if (minimum_size > SIZE_MAX - sizeof(heap_block_t)) {
+        return false;
+    }
+
+    size_t required = minimum_size + sizeof(heap_block_t);
+
+    if (required > SIZE_MAX - (PAGE_SIZE - 1)) {
+        return false;
+    }
+
+    size_t pages = (required + PAGE_SIZE - 1) / PAGE_SIZE;
+
+    if (pages < HEAP_GROW_PAGES) {
+        pages = HEAP_GROW_PAGES;
+    }
+
+    uint64_t phys = pmm_alloc_pages(pages);
+
+    if (!phys) {
+        return false;
+    }
+
+    size_t grow_size = pages * PAGE_SIZE;
+
+    uint8_t *new_memory = (uint8_t*)(HHDM_BASE + phys);
+
+    memset(new_memory, 0, grow_size);
+
+    heap_block_t *new_block = (heap_block_t*)new_memory;
+
+    new_block->size = grow_size - sizeof(heap_block_t);
+    new_block->free = true;
+    new_block->next = NULL;
+
+    if (!heap_head) {
+        return false;
+    }
+
+    heap_block_t *last = heap_head;
+
+    while (last->next) {
+        last = last->next;
+    }
+
+    last->next = new_block;
+
+    heap_capacity += grow_size;
+
+    return true;
 }
 
 void heap_init(void) {
@@ -52,6 +123,33 @@ void heap_init(void) {
     log_kernel("HEAP: Initialized!\n");
 }
 
+void kfree(void *ptr) {
+    if (ptr == NULL || heap_head == NULL) {
+        return;
+    }
+
+    heap_block_t *b = heap_head;
+
+    while (b != NULL && (void *)(b + 1) != ptr)
+        b = b->next;
+
+    if (b == NULL || b->free) {
+        return;
+    }
+
+    b->free = true;
+    used_bytes -= b->size;
+
+    for (b = heap_head; b != NULL && b->next != NULL; ) {
+        if (b->free && b->next->free) {
+            b->size += sizeof(heap_block_t) + b->next->size;
+            b->next = b->next->next;
+        } else {
+            b = b->next;
+        }
+    }
+}
+
 void *kmalloc(size_t size) {
     if (size == 0 || heap_head == NULL) {
         return NULL;
@@ -81,7 +179,11 @@ void *kmalloc(size_t size) {
         return (void *)(b + 1);
     }
 
-    return NULL;
+    if (!heap_expand(size)) {
+        return NULL;
+    }
+
+    return kmalloc(size);
 }
 
 void *kcalloc(size_t count, size_t size) {
@@ -97,43 +199,4 @@ void *kcalloc(size_t count, size_t size) {
     }
 
     return ptr;
-}
-
-void kfree(void *ptr) {
-    if (ptr == NULL || heap_head == NULL) {
-        return;
-    }
-
-    heap_block_t *b = heap_head;
-
-    while (b != NULL && (void *)(b + 1) != ptr)
-        b = b->next;
-
-    if (b == NULL || b->free) {
-        return;
-    }
-
-    b->free = true;
-    used_bytes -= b->size;
-
-    for (b = heap_head; b != NULL && b->next != NULL; ) {
-        if (b->free && b->next->free) {
-            b->size += sizeof(heap_block_t) + b->next->size;
-            b->next = b->next->next;
-        } else {
-            b = b->next;
-        }
-    }
-}
-
-size_t heap_size(void) {
-    return HEAP_SIZE;
-}
-
-size_t heap_used(void) {
-    return used_bytes;
-}
-
-size_t heap_free(void) {
-    return HEAP_SIZE - used_bytes;
 }

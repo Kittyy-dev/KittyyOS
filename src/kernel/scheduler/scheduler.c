@@ -1,3 +1,5 @@
+#include "paging.h"
+#include <pmm.h>
 #include <bootinfo.h>
 #include <fb.h>
 #include <tty.h>
@@ -16,6 +18,7 @@
 #include <atomic.h>
 #include <spinlock.h>
 #include <panic.h>
+#include <gdt.h>
 
 static volatile bool scheduler_ready = false;
 
@@ -33,6 +36,14 @@ static spinlock_t scheduler_lock = SPINLOCK_INIT;
 static int dns_sent = 0;
 static int ping_sent = 0;
 static uint8_t resolved[4];
+
+extern char __user_start[];
+extern char __user_text_end[];
+
+extern void enter_user_mode(uint64_t rip, uint64_t rsp, uint64_t kernel_stack_top) __attribute__((noreturn));
+extern void task_user_trampoline(void);
+
+extern void entry_usr(void);
 
 static uint64_t scheduler_alloc_ngid(void) {
     return __atomic_fetch_add(&next_ngid, 1, __ATOMIC_RELAXED);
@@ -105,6 +116,25 @@ static struct task *dequeue_locked(void) {
     return task;
 }
 
+static void scheduler_activate_task(struct task *task) {
+    if (!task) {
+        return;
+    }
+
+    if (task->type == TASK_USER) {
+        if (!task->cr3) {
+            panic("Scheduler: User task has no CR3!\n");
+            return;
+        }
+
+        paging_switch_address_space(task->cr3);
+    } else {
+        paging_switch_address_space(0);
+    }
+
+    tss_set_kernel_stack(task->kernel_stack + task->kernel_stack_size);
+}
+
 static void scheduler_switch_next(void) {
     irq_flags_t flags;
     struct task *prev;
@@ -139,6 +169,7 @@ static void scheduler_switch_next(void) {
     spin_unlock_irqrestore(&scheduler_lock, flags);
 
     if (prev != next) {
+        scheduler_activate_task(next);
         context_switch(prev, next);
     }
 }
@@ -171,6 +202,7 @@ static void scheduler_preempt(void) {
         spin_unlock_irqrestore(&scheduler_lock, flags);
 
         if (next) {
+            scheduler_activate_task(next);
             context_switch(NULL, next);
         }
 
@@ -191,6 +223,7 @@ static void scheduler_preempt(void) {
 
     spin_unlock_irqrestore(&scheduler_lock, flags);
 
+    scheduler_activate_task(next);
     context_switch(prev, next);
 }
 
@@ -235,6 +268,7 @@ void task_exit(void) {
 
     spin_unlock_irqrestore(&scheduler_lock, flags);
 
+    scheduler_activate_task(next);
     context_switch(old, next);
 
     for (;;) {
@@ -276,9 +310,7 @@ void scheduler_reap_zombies(void) {
 
         struct task *task = tasks[i];
 
-        if (!task ||
-            task->state != TASK_ZOMBIE ||
-            task == current) {
+        if (!task || task->state != TASK_ZOMBIE || task == current) {
             spin_unlock_irqrestore(&scheduler_lock, flags);
             continue;
         }
@@ -319,6 +351,8 @@ static struct task *scheduler_alloc_task_slot(void) {
             memset(task, 0, sizeof(*task));
             task->id = i;
             task->state = TASK_UNUSED;
+
+            return task;
         }
 
         if (!tasks[i]) {
@@ -358,13 +392,36 @@ static struct task *scheduler_alloc_task_slot(void) {
     return task;
 }
 
+bool task_kernel_stack_create(struct task *task, size_t size) {
+    if (!task || size == 0)
+        return false;
+
+    if (size > SIZE_MAX - (PAGE_SIZE - 1)) {
+        return false;
+    }
+
+    size = (size + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
+
+    void *stack = kmalloc(size);
+
+    if (!stack) {
+        return false;
+    }
+
+    memset(stack, 0, size);
+
+    task->kernel_stack = (uint64_t)(uintptr_t)stack;
+    task->kernel_stack_size = size;
+
+    return true;
+}
+
 struct task *task_create_name(task_entry_t entry, const char *name) {
     if (!entry) {
         return NULL;
     }
 
     struct task *task = scheduler_alloc_task_slot();
-
     if (!task) {
         return NULL;
     }
@@ -391,14 +448,16 @@ struct task *task_create_name(task_entry_t entry, const char *name) {
 
     task->name[sizeof(task->name) - 1] = '\0';
 
-    uint8_t *stack = kmalloc(TASK_STACK_SIZE);
+    size_t stack_size = 32 * 1024;
 
-    if (!stack) {
+    if (!task_kernel_stack_create(task, stack_size)) {
         task->state = TASK_UNUSED;
         return NULL;
     }
 
-    uint64_t *sp = (uint64_t *)(stack + TASK_STACK_SIZE);
+    uint8_t *stack = (uint8_t *)task->kernel_stack;
+
+    uint64_t *sp = (uint64_t *)(stack + task->kernel_stack_size);
 
     *(--sp) = (uint64_t)task->entry;
     *(--sp) = (uint64_t)task_trampoline;
@@ -410,7 +469,6 @@ struct task *task_create_name(task_entry_t entry, const char *name) {
     *(--sp) = 0; // r14
     *(--sp) = 0; // r15
 
-    task->kernel_stack = (uint64_t)stack;
     task->rsp = (uint64_t)sp;
 
     irq_flags_t flags;
@@ -425,15 +483,93 @@ struct task *task_create_name(task_entry_t entry, const char *name) {
 }
 
 struct task *task_create_user(task_entry_t entry, const char *name, uint64_t uid, uint64_t gid, uint16_t umask) {
-    struct task *task = task_create_name(entry, name);
+    if (!entry) {
+        return NULL;
+    }
+
+    struct task *task = scheduler_alloc_task_slot();
 
     if (!task) {
         return NULL;
     }
 
+    task->type = TASK_USER;
+    task->state = TASK_UNUSED;
+
+    task->tgid = task->id;
+    task->entry = entry;
+    task->next = NULL;
+
+    task->parent_id = current ? current->id : 0;
     task->uid = uid;
     task->gid = gid;
     task->umask = umask;
+    task->ngid = scheduler_alloc_ngid();
+
+    task->user_rip = (uint64_t)(uintptr_t)entry;
+
+    if (name) {
+        strncpy(task->name, name, sizeof(task->name) - 1);
+    } else {
+        strncpy(task->name, "user", sizeof(task->name) - 1);
+    }
+
+    task->name[sizeof(task->name) - 1] = '\0';
+
+    if (task->user_rip < (uint64_t)__user_start ||
+        task->user_rip >= (uint64_t)__user_text_end) {
+        task->state = TASK_UNUSED;
+        return NULL;
+    }
+
+    task->cr3 = address_space_create();
+
+    if (!task->cr3) {
+        task->state = TASK_UNUSED;
+        return NULL;
+    }
+
+    if (!task_user_code_prepare(task)) {
+        task->state = TASK_UNUSED;
+        return NULL;
+    }
+
+    if (!user_stack_create(task, USER_STACK_TOP, USER_STACK_SIZE)) {
+        task->state = TASK_UNUSED;
+        return NULL;
+    }
+
+    if (!task_kernel_stack_create(task, 32 * 1024)) {
+        task->state = TASK_UNUSED;
+        return NULL;
+    }
+
+    task->user_mem.initialized = true;
+
+    uint8_t *stack = (uint8_t *)(uintptr_t)task->kernel_stack;
+
+    uint64_t *sp = (uint64_t *)(stack + task->kernel_stack_size);
+
+    *(--sp) = (uint64_t)(uintptr_t)task;
+    *(--sp) = (uint64_t)(uintptr_t)task_user_trampoline;
+
+    *(--sp) = 0; // rbx
+    *(--sp) = 0; // rbp
+    *(--sp) = 0; // r12
+    *(--sp) = 0; // r13
+    *(--sp) = 0; // r14
+    *(--sp) = 0; // r15
+
+    task->rsp = (uint64_t)(uintptr_t)sp;
+
+    irq_flags_t flags;
+
+    spin_lock_irqsave(&scheduler_lock, flags);
+
+    enqueue_locked(task);
+    task_count++;
+
+    spin_unlock_irqrestore(&scheduler_lock, flags);
 
     return task;
 }
@@ -494,13 +630,28 @@ void SystemModuleLauncher(void) {
     }
 }
 
+__attribute__((noreturn))
+void task_enter_user(struct task *task) {
+    if (!task || task != current_task_get() || task->type != TASK_USER || !task->cr3 || !task->user_mem.initialized) {
+        panic("Invalid user task entry");
+
+        for (;;) {
+            asm volatile("cli; hlt");
+        }
+    }
+
+    uint64_t kernel_stack_top = task->kernel_stack + task->kernel_stack_size;
+
+    tss_set_kernel_stack(kernel_stack_top);
+
+    enter_user_mode(task->user_rip, task->user_rsp, kernel_stack_top);
+}
+
 void scheduler_start(void) {
     log_kernel("Scheduler loaded!\n");
     register_scheduler(&ops);
 
     scheduler_init();
-
-    scheduler_ready = true;
 
     task_create_name(systemmanager, "SystemManager");
     task_create_name(SystemModuleLauncher, "SystemModuleLauncher");
@@ -508,6 +659,16 @@ void scheduler_start(void) {
     task_create_name(cursor_task, "Cursor");
     task_create_name(tty_task, "TTY");
     task_create_name(log_task, "SystemLogs");
+
+    struct task *user = task_create_user(entry_usr, "UserSpace", 1000, 1000, 0022);
+
+    if (!user) {
+        log_error("Failed to create User Task!\n");
+    } else {
+        log_kernel("User Task created!\n");
+    }
+
+    scheduler_ready = true;
 }
 
 _Static_assert(offsetof(struct task, rsp) == 0x10, "struct task: rsp offset mismatch");

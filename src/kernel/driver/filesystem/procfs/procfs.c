@@ -616,23 +616,4 @@ void proc_init() {
     log_kernel("ProcFS loaded!\n");
 
     proc_populate(proc);
-
-    /*
-    vfs_node_t* tmp = vfs_resolve_path("/proc");
-
-    if (tmp) {
-        vfs_ls(tmp);
-    }
-
-    vfs_node_t* node = vfs_resolve_path("/proc/0/status");
-
-    char buf[8192];
-
-    size_t n = vfs_read(node, buf, sizeof(buf) - 1);
-
-    buf[n] = '\0';
-    
-    kprintf("%s", buf);
-
-    */
 }

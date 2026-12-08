@@ -77,7 +77,33 @@ void kputc(char c) {
     }
 }
 
+void log_tty_write(const char *prefix, const char *str) {
+    if (in_log) {
+        return;
+    }
+
+    in_log = true;
+
+    size_t plen = strlen(prefix);
+    size_t slen = strlen(str);
+
+    if (log_tty) {
+        tty_write_buffer(log_tty, prefix, plen);
+        tty_write_buffer(log_tty, str, slen);
+    } else if (early_len + plen + slen < EARLY_LOG_SIZE) {
+        memcpy(early_log + early_len, prefix, plen);
+        early_len += plen;
+
+        memcpy(early_log + early_len, str, slen);
+        early_len += slen;
+    }
+
+    in_log = false;
+}
+
 void kprint(const char *s) {
+    const char *start = s;
+
     while (*s) {
 
         uint8_t code = (uint8_t)*s;
@@ -112,20 +138,18 @@ void kprint(const char *s) {
             vga_putc(*s++);
         }
     }
+
+    log_tty_write("", start);
 }
 
 void check_video_mode(void) {
     if (boot_info->video_mode == VIDEO_MODE_FB) {
-        boot_info_relocate();
-        paging_init();
         fb_init();
 
         fb_clear_screen();
         kprint("Copyright (C) KittyyOS\n");
         kprint("Using FB Mode!\n");
     } else if (boot_info->video_mode == VIDEO_MODE_TEXT) {
-        boot_info_relocate();
-        paging_init();
         clear_screen();
         kprint("Copyright (C) KittyyOS\n");
         kprint("Using VGA Textmode!\n");
@@ -170,30 +194,6 @@ void kscroll_screen(void) {
     }
 }
 
-void log_tty_write(const char *prefix, const char *str) {
-    if (in_log) {
-        return;
-    }
-
-    in_log = true;
-
-    size_t plen = strlen(prefix);
-    size_t slen = strlen(str);
-
-    if (log_tty) {
-        tty_write_buffer(log_tty, prefix, plen);
-        tty_write_buffer(log_tty, str, slen);
-    } else if (early_len + plen + slen < EARLY_LOG_SIZE) {
-        memcpy(early_log + early_len, prefix, plen);
-        early_len += plen;
-
-        memcpy(early_log + early_len, str, slen);
-        early_len += slen;
-    }
-
-    in_log = false;
-}
-
 void log_tty_ready(tty_t *t) {
     log_tty = t;
 
@@ -221,7 +221,7 @@ void log_kernel(const char *fmt, ...) {
 
     kprint(out);
 
-    log_tty_write("KERNEL: ", str);
+    // log_tty_write(WHITE "<" GREEN " KERNEL " WHITE "> ", str);
 }
 
 void log_error(const char *fmt, ...) {
@@ -242,5 +242,5 @@ void log_error(const char *fmt, ...) {
 
     kprint(out);
 
-    log_tty_write("ERROR: ", str);
+    // log_tty_write(WHITE "<" RED " ERROR " WHITE "> ", str);
 }

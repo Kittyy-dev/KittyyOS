@@ -1,5 +1,6 @@
 #include <fb.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <tty.h>
 #include <keyboard.h>
@@ -15,6 +16,8 @@
 #define READ_CR(n)     ({ uint64_t v; __asm__ volatile("mov %%cr" #n ", %0" : "=r"(v)); v; })
 #define REG_COUNT 29
 
+#define DISASM_MAX 4096
+
 typedef struct {
     uint64_t rax, rbx, rcx, rdx, rsi, rdi, rbp, rsp;
     uint64_t r8, r9, r10, r11, r12, r13, r14, r15;
@@ -25,6 +28,34 @@ typedef struct {
     const char *name;
     uint64_t value;
 } reg_entry_t;
+
+static const char *regs64[16] = {
+    "rax", "rcx", "rdx", "rbx",
+    "rsp", "rbp", "rsi", "rdi",
+    "r8", "r9", "r10", "r11",
+    "r12", "r13", "r14", "r15"
+};
+
+static const char *regs32[16] = {
+    "eax", "ecx", "edx", "ebx",
+    "esp", "ebp", "esi", "edi",
+    "r8d", "r9d", "r10d", "r11d",
+    "r12d", "r13d", "r14d", "r15d"
+};
+
+static const char *regs16[16] = {
+    "ax", "cx", "dx", "bx",
+    "sp", "bp", "si", "di",
+    "r8w", "r9w", "r10w", "r11w",
+    "r12w", "r13w", "r14w", "r15w"
+};
+
+static const char *regs8[16] = {
+    "al", "cl", "dl", "bl",
+    "spl", "bpl", "sil", "dil",
+    "r8b", "r9b", "r10b", "r11b",
+    "r12b", "r13b", "r14b", "r15b"
+};
 
 __asm__(
     ".text\n"
@@ -330,6 +361,455 @@ static void dump_line(vfs_node_t *tty, uint64_t addr, size_t n) {
     vfs_write(tty, line, p);
 }
 
+static void dump_file_line(vfs_node_t *tty, size_t offset, const uint8_t *data, size_t n) {
+    char line[96];
+    int p = 0;
+
+    for (int i = 7; i >= 0; i--) {
+        line[p++] = HEX[(offset >> (i * 4)) & 0xF];
+    }
+
+    line[p++] = ':';
+    line[p++] = ' ';
+
+    for (size_t i = 0; i < BYTES_PER_LINE; i++) {
+        if (i < n) {
+            line[p++] = HEX[data[i] >> 4];
+            line[p++] = HEX[data[i] & 0xF];
+        } else {
+            line[p++] = ' ';
+            line[p++] = ' ';
+        }
+
+        line[p++] = ' ';
+    }
+
+    line[p++] = '|';
+
+    for (size_t i = 0; i < n; i++) {
+        line[p++] = (data[i] >= 32 && data[i] < 127) ? (char)data[i] : '.';
+    }
+
+    line[p++] = '|';
+    line[p++] = '\n';
+
+    vfs_write(tty, line, p);
+}
+
+static const char *reg_name(unsigned r, unsigned size) {
+    r &= 15;
+
+    if (size == 8) {
+        return regs64[r];
+    }
+
+    if (size == 4) {
+        return regs32[r];
+    }
+
+    if (size == 2) {
+        return regs16[r];
+    }
+
+    return regs8[r];
+}
+
+static void put_hex(char *out, uint64_t value) {
+    static const char hex[] = "0123456789ABCDEF";
+
+    char tmp[16];
+    int n = 0;
+
+    do {
+        tmp[n++] = hex[value & 15];
+        value >>= 4;
+    } while (value);
+
+    while (n > 0) {
+        *out++ = tmp[--n];
+    }
+    
+    *out = '\0';
+}
+
+static void print_instruction(vfs_node_t *tty, size_t offset, const char *mnemonic, const char *operand) {
+    char line[128];
+    int p = 0;
+
+    static const char hex[] = "0123456789ABCDEF";
+
+    for (int i = 7; i >= 0; i--) {
+        line[p++] = hex[(offset >> (i * 4)) & 15];
+    }
+
+    line[p++] = ':';
+    line[p++] = ' ';
+
+    while (*mnemonic) {
+        line[p++] = *mnemonic++;
+    }
+
+    while (p < 20) {
+        line[p++] = ' ';
+    }
+
+    while (*operand && p < 120) {
+        line[p++] = *operand++;
+    }
+
+    line[p++] = '\n';
+
+    vfs_write(tty, line, p);
+}
+
+static void disasm_bytes(vfs_node_t *tty, const uint8_t *code, size_t length, uint64_t base) {
+    size_t i = 0;
+
+    while (i < length) {
+        size_t start = i;
+
+        uint8_t op = code[i++];
+        uint8_t rex = 0;
+        bool op16 = false;
+
+        if (op == 0x66 && i < length) {
+            op16 = true;
+            op = code[i++];
+        }
+
+        if (op >= 0x40 && op <= 0x4F && i < length) {
+            rex = op;
+            op = code[i++];
+        }
+
+        unsigned size = (rex & 8) ? 8 : (op16 ? 2 : 4);
+
+        char mnemonic[16] = {0};
+        char operand[80] = {0};
+        char hex[17];
+
+        if (op == 0xFA) {
+            strcpy(mnemonic, "cli");
+
+        } else if (op == 0xFC) {
+            strcpy(mnemonic, "cld");
+
+        } else if (op == 0x90) {
+            strcpy(mnemonic, "nop");
+
+        } else if (op == 0xC3) {
+            strcpy(mnemonic, "ret");
+
+        } else if (op == 0xCC) {
+            strcpy(mnemonic, "int3");
+
+        } else if (op >= 0x50 && op <= 0x5F) {
+            unsigned r = (op & 7) | ((rex & 1) ? 8 : 0);
+
+            strcpy(mnemonic, op < 0x58 ? "push" : "pop");
+            strcpy(operand, reg_name(r, op16 ? 2 : 8));
+
+        } else if (op >= 0xB8 && op <= 0xBF) {
+            unsigned r = (op & 7) | ((rex & 1) ? 8 : 0);
+            unsigned bytes = size;
+
+            if (i + bytes > length)
+                goto invalid;
+
+            uint64_t value = 0;
+
+            for (unsigned j = 0; j < bytes; j++) {
+                value |= (uint64_t)code[i++] << (j * 8);
+            }
+
+            strcpy(mnemonic, "mov");
+            strcpy(operand, reg_name(r, size));
+            strcat(operand, ", 0x");
+
+            put_hex(hex, value);
+            strcat(operand, hex);
+
+        } else if (op == 0xEB) {
+            if (i >= length) {
+                goto invalid;
+            }
+
+            int8_t rel = (int8_t)code[i++];
+
+            strcpy(mnemonic, "jmp");
+
+            uint64_t target = base + i + rel;
+
+            put_hex(hex, target);
+            strcpy(operand, "0x");
+            strcat(operand, hex);
+
+        } else if (op == 0xE8 || op == 0xE9) {
+            if (i + 4 > length) {
+                goto invalid;
+            }
+
+            int32_t rel = (int32_t)((uint32_t)code[i] | ((uint32_t)code[i + 1] << 8) | ((uint32_t)code[i + 2] << 16) | ((uint32_t)code[i + 3] << 24));
+
+            i += 4;
+
+            strcpy(mnemonic, op == 0xE8 ? "call" : "jmp");
+
+            uint64_t target = base + i + rel;
+
+            put_hex(hex, target);
+            strcpy(operand, "0x");
+            strcat(operand, hex);
+
+        } else if (op == 0x0F) {
+            if (i + 2 > length) {
+                goto invalid;
+            }
+
+            uint8_t op2 = code[i++];
+            uint8_t modrm = code[i++];
+
+            unsigned mod = modrm >> 6;
+            unsigned cr = ((modrm >> 3) & 7) | ((rex & 4) ? 8 : 0);
+            unsigned rm = (modrm & 7) | ((rex & 1) ? 8 : 0);
+
+            if (mod != 3 || (op2 != 0x20 && op2 != 0x22)) {
+                goto invalid;
+            }
+
+            strcpy(mnemonic, "mov");
+
+            char crname[8] = "cr0";
+            crname[2] = '0' + cr;
+
+            if (op2 == 0x20) {
+                strcpy(operand, regs64[rm]);
+                strcat(operand, ", ");
+                strcat(operand, crname);
+            } else {
+                strcpy(operand, crname);
+                strcat(operand, ", ");
+                strcat(operand, regs64[rm]);
+            }
+
+        } else if (
+            op == 0x89 || op == 0x8B || op == 0x31 || op == 0x33 || op == 0x01 || op == 0x03 || op == 0x29 || op == 0x2B || op == 0x39 || op == 0x3B || op == 0x85) {
+            if (i >= length) {
+                goto invalid;
+            }
+
+            uint8_t modrm = code[i++];
+
+            unsigned mod = modrm >> 6;
+            unsigned reg = ((modrm >> 3) & 7) | ((rex & 4) ? 8 : 0);
+            unsigned rm = (modrm & 7) | ((rex & 1) ? 8 : 0);
+
+            if (mod != 3) {
+                goto invalid;
+            }
+
+            const char *a = reg_name(reg, size);
+            const char *b = reg_name(rm, size);
+
+            switch (op) {
+                case 0x89:
+                    strcpy(mnemonic, "mov");
+                    strcpy(operand, b);
+                    strcat(operand, ", ");
+                    strcat(operand, a);
+                    break;
+
+                case 0x8B:
+                    strcpy(mnemonic, "mov");
+                    strcpy(operand, a);
+                    strcat(operand, ", ");
+                    strcat(operand, b);
+                    break;
+
+                case 0x31:
+                case 0x33:
+                    strcpy(mnemonic, "xor");
+                    break;
+
+                case 0x01:
+                case 0x03:
+                    strcpy(mnemonic, "add");
+                    break;
+
+                case 0x29:
+                case 0x2B:
+                    strcpy(mnemonic, "sub");
+                    break;
+
+                case 0x39:
+                case 0x3B:
+                    strcpy(mnemonic, "cmp");
+                    break;
+
+                case 0x85:
+                    strcpy(mnemonic, "test");
+                    break;
+            }
+
+            if (op != 0x89 && op != 0x8B) {
+                bool reverse = op == 0x33 || op == 0x03 || op == 0x2B || op == 0x3B;
+
+                strcpy(operand, reverse ? a : b);
+                strcat(operand, ", ");
+                strcat(operand, reverse ? b : a);
+            }
+
+        } else {
+            goto invalid;
+        }
+
+        print_instruction(tty, base + start, mnemonic, operand);
+        continue;
+
+    invalid:
+        i = start + 1;
+
+        strcpy(mnemonic, "db");
+        put_hex(hex, code[start]);
+
+        strcpy(operand, "0x");
+        strcat(operand, hex);
+
+        print_instruction(tty, base + start, mnemonic, operand);
+    }
+}
+
+void shell_disasmram(vfs_node_t *tty, char *args) {
+    uint64_t addr = 0;
+    uint64_t count = 0;
+
+    bool have_addr = false;
+    bool have_count = false;
+
+    char *tok;
+
+    while ((tok = next_token(&args)) != NULL) {
+        if (strcmp(tok, "-addr") == 0) {
+            char *v = next_token(&args);
+
+            if (!v || !parse_u64(v, 16, &addr)) {
+                shell_print(tty, "disasmram: invalid address\n");
+                return;
+            }
+
+            have_addr = true;
+        } else if (strcmp(tok, "-c") == 0) {
+            char *v = next_token(&args);
+
+            if (!v || !parse_u64(v, 10, &count)) {
+                shell_print(tty, "disasmram: invalid count\n");
+                return;
+            }
+
+            have_count = true;
+        } else {
+            shell_print(tty, "disasmram: unknown option\n");
+            return;
+        }
+    }
+
+    if (!have_addr || !have_count || count == 0) {
+        shell_print(tty, "Usage: disasmram -addr <HEX> -c <count>\n");
+        return;
+    }
+
+    if (count > DISASM_MAX)
+        count = DISASM_MAX;
+
+    if (addr + count < addr) {
+        shell_print(tty, "disasmram: address overflow\n");
+        return;
+    }
+
+    uint8_t code[DISASM_MAX];
+
+    const volatile uint8_t *mem =
+        (const volatile uint8_t *)addr;
+
+    for (size_t i = 0; i < (size_t)count; i++) {
+        code[i] = mem[i];
+    }
+
+    shell_print(tty, "Disassembly:\n");
+
+    disasm_bytes(tty, code, (size_t)count, addr);
+}
+
+void shell_readfile(vfs_node_t *tty, char *args) {
+    char *path = NULL;
+    uint64_t count = 0;
+    bool have_count = false;
+
+    char *tok;
+
+    while ((tok = next_token(&args)) != NULL) {
+        if (strcmp(tok, "-path") == 0) {
+            path = next_token(&args);
+
+            if (!path) {
+                shell_print(tty, "readfile: missing path\n");
+                return;
+            }
+        }
+        else if (strcmp(tok, "-c") == 0) {
+            char *v = next_token(&args);
+
+            if (!v || !parse_u64(v, 10, &count)) {
+                shell_print(tty, "readfile: invalid count\n");
+                return;
+            }
+
+            have_count = true;
+        } else {
+            shell_print(tty, "readfile: unknown option\n");
+            return;
+        }
+    }
+
+    if (!path) {
+        shell_print(tty, "Usage: readfile -path <file> [-c <count>]\n");
+        return;
+    }
+
+    vfs_node_t *file = vfs_resolve(path);
+
+    if (!file) {
+        shell_print(tty, "readfile: file not found\n");
+        return;
+    }
+
+    if (file->is_dir) {
+        shell_print(tty, "readfile: is a directory\n");
+        return;
+    }
+
+    size_t max = have_count ? (count < READRAM_MAX ? (size_t)count : READRAM_MAX) : READRAM_MAX;
+
+    file->read_offset = 0;
+
+    uint8_t buffer[BYTES_PER_LINE];
+    size_t offset = 0;
+
+    while (offset < max) {
+        size_t remaining = max - offset;
+        size_t wanted = remaining < sizeof(buffer) ? remaining : sizeof(buffer);
+
+        size_t bytes = vfs_read(file, buffer, wanted);
+
+        if (bytes == 0) {
+            break;
+        }
+
+        dump_file_line(tty, offset, buffer, bytes);
+        offset += bytes;
+    }
+}
+
 void shell_readram(vfs_node_t *tty, char *args) {
     uint64_t addr = 0, count = 0;
     bool have_addr = false, have_count = false;
@@ -512,18 +992,19 @@ void shell_rm(vfs_node_t *tty, char *path) {
 
 void shell_run(void) {
     // while (1) {}
+    kclear_screen();
+    tty_t *t0 = create_tty("/dev/tty1");
     flush_keyboard_buffer();
     keyboard_debug_count = 0;
-    log_kernel("Shell started!\n");
 
-    vfs_node_t *tty0 = vfs_resolve_path("/dev/tty0");
+    vfs_node_t *tty1 = vfs_resolve_path("/dev/tty1");
 
-    if (!tty0) {
-        log_error("TTY0 Not Found!\n");
+    if (!tty1) {
+        log_error("TTY1 Not Found!\n");
         return;
     }
 
-    devfs_device_t *dev = (devfs_device_t *)tty0->internal;
+    devfs_device_t *dev = (devfs_device_t *)tty1->internal;
     tty_t *terminal = (tty_t *)dev->private_data;
 
     if (!terminal) {
@@ -536,12 +1017,12 @@ void shell_run(void) {
     tty_clear(terminal);
     keyboard_enabled = true;
 
-    vfs_write(tty0, "Welcome to KittyyOS!\n", 21);
+    vfs_write(tty1, "Welcome to KittyyOS!\n", 21);
 
     while (1) {
-        vfs_write(tty0, prompt, 15);
+        vfs_write(tty1, prompt, 15);
 
-        shell_readline(tty0, input, sizeof(input));
+        shell_readline(tty1, input, sizeof(input));
 
         if (shell_clear_requested) {
             shell_clear_requested = false;
@@ -549,18 +1030,22 @@ void shell_run(void) {
         }
 
         if (strcmp(input, "help") == 0) {
-            const char *h = "Commands: help, clear, echo, ls, cd <dir>, view <files>, readram -addr <addr> -c <count>, info registers, info registers -r <reg>, createfile <name> <text>, rm <file>\n";
-            vfs_write(tty0, h, strlen(h));
+            const char *h = "Commands: help, clear, echo, ls, cd <dir>\n"
+                "view <files>, readram -addr <addr> -c <count>\n" 
+                "info registers, info registers -r <reg>\n"
+                "createfile <name> <text>, rm <file>\n" 
+                "readfile -path <file> -c <count>\n";
+            vfs_write(tty1, h, strlen(h));
         } else if (strcmp(input, "clear") == 0) {
             tty_clear(terminal);
         } else if (strncmp(input, "echo ", 5) == 0) {
-            vfs_write(tty0, input + 5, strlen(input + 5));
-            vfs_write(tty0, "\n", 1);
+            vfs_write(tty1, input + 5, strlen(input + 5));
+            vfs_write(tty1, "\n", 1);
         } else if (strcmp(input, "ls") == 0) {
             vfs_node_t *cwd = vfs_get_cwd();
 
             if (cwd) {
-                vfs_ls(cwd, tty0);
+                vfs_ls(cwd, tty1);
             }
         } else if (strcmp(input, "cd") == 0) {
             vfs_cd("/");
@@ -568,20 +1053,20 @@ void shell_run(void) {
             const char *path = input + 3;
 
             if (!vfs_cd(path)) {
-                vfs_write(tty0, "cd: Directory not found\n", 25);
+                vfs_write(tty1, "cd: Directory not found\n", 25);
             }
         } else if (strncmp(input, "view ", 5) == 0) {
-            shell_view(tty0, input + 5);
+            shell_view(tty1, input + 5);
         } else if (strncmp(input, "readram", 7) == 0 && (input[7] == ' ' || input[7] == '\0')) {
-            shell_readram(tty0, input + (input[7] ? 8 : 7));
+            shell_readram(tty1, input + (input[7] ? 8 : 7));
         } else if (strncmp(input, "info", 4) == 0 && (input[4] == ' ' || input[4] == '\0')) {
-            shell_info(tty0, input + (input[4] ? 5 : 4));
+            shell_info(tty1, input + (input[4] ? 5 : 4));
         } else if (strncmp(input, "createfile ", 11) == 0) {
             char *args = input + 11;
             char *path = next_token(&args);
 
             if (!path) {
-                vfs_write(tty0, "Usage: createfile <name> <text>\n", 33);
+                vfs_write(tty1, "Usage: createfile <name> <text>\n", 33);
                 continue;
             }
 
@@ -589,11 +1074,16 @@ void shell_run(void) {
                 args++;
             } 
 
-            shell_create_file(tty0, path, args);
+            shell_create_file(tty1, path, args);
         } else if (strncmp(input, "rm", 2) == 0 && (input[2] == ' ' || input[2] == '\0')) {
-            shell_rm(tty0, input + (input[2] ? 3 : 2));
-        } else if (input[0] != '\0') {
-            vfs_write(tty0, "Unknown command\n", 16);
+            shell_rm(tty1, input + (input[2] ? 3 : 2));
+        } else if (strncmp(input, "readfile", 8) == 0 && (input[8] == ' ' || input[8] == '\0')) {
+            shell_readfile(tty1, input + (input[8] ? 9 : 8));
+        } else if (strncmp(input, "disasmram", 9) == 0 && (input[9] == ' ' || input[9] == '\0')) {
+            shell_disasmram(tty1, input + (input[9] ? 10 : 9));
+        } 
+        else if (input[0] != '\0') {
+            vfs_write(tty1, "Unknown command\n", 16);
         }
     }
 }

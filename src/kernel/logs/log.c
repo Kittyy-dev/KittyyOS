@@ -3,18 +3,15 @@
 #include <tty.h>
 #include <devfs.h>
 #include <kprint.h>
+#include <colors.h>
 
 void log_run(void) {
-    tty_t *t1 = create_tty("/dev/tty1");
+    tty_t *t0 = create_tty("/dev/tty0");
 
-    if (!t1) {
+    if (!t0) {
         log_error("Creation of TTY1 failed!\n");
         return;
     }
-
-    const char *welcome = "KittyyOS LOGS:\n";
-
-    tty_write_buffer(t1, welcome, strlen(welcome));
-
-    log_tty_ready(t1);
+    
+    log_tty_ready(t0);
 }

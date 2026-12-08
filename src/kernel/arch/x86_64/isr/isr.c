@@ -45,6 +45,11 @@ void isr_common_handler(uint64_t vector, uint64_t error_code, void* frame_ptr_ra
     f.rsp = 0;
     f.ss  = 0;
 
+    if ((r->cs & 3) == 3) {
+        f.rsp = r->rsp;
+        f.ss = r->ss;
+    }
+
     if (vector == 0) {
         panic_ex("DIVIDE ERROR", vector, error_code, &f);
     }

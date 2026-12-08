@@ -7,6 +7,7 @@
 #include <flush.h>
 #include <kprint.h>
 #include <paging.h>
+#include <hhdm.h>
 
 #define VGA_MEM ((uint16_t*)(HHDM_BASE + 0xB8000))
 

@@ -32,6 +32,8 @@ typedef struct tty {
 
     bool active;
     bool initialized;
+
+    uint32_t color;
 } tty_t;
 
 void tty_init(void);

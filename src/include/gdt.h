@@ -3,6 +3,9 @@
 
 #include <stdint.h>
 
+#define KERNEL_STACK_DEFAULT_SIZE (16 * 1024)
+#define KERNEL_STACK_MAX_SIZE     (1024 * 1024)
+
 struct __attribute__((packed)) gdt_entry {
     uint16_t limit_low;
     uint16_t base_low;
@@ -28,7 +31,10 @@ struct __attribute__((packed)) gdt_ptr {
     uint64_t base;
 };
 
+_Static_assert(sizeof(struct gdt_tss_entry) == 16, "Invalid TSS descriptor size");
+
 void gdt_init(void);
+void tss_set_kernel_stack(uint64_t stack_top);
 
 extern void gdt_load_and_jump(void *desc);
 extern void tss_load(void);

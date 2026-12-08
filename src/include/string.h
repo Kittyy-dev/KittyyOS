@@ -13,6 +13,7 @@ int strncmp(const char *a, const char *b, int n);
 int strlen(const char *s);
 int strcasecmp(const char* a, const char* b);
 int snprintf(char *buffer, size_t size, const char *fmt, ...);
+int sprintf(char *out, const char *fmt, ...);
 
 char *strdup(const char* s);
 char *strtok(char* str, const char* delimiters);

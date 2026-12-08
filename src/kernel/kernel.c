@@ -1,5 +1,6 @@
 // KittyyOS Copyright(C) OPSEC LEVEL = UNTER DAS OS
 
+#include "hhdm.h"
 #include <partition.h>
 #include <stdint.h>
 #include <vga.h>
@@ -35,6 +36,7 @@
 #include <fat32.h>
 #include <fat12.h>
 #include <scheduler.h>
+#include <bootinfo.h>
 
 vfs_node_t* vfs_cwd;
 
@@ -49,14 +51,7 @@ void idt_start() {
     isr_install();
 }
 
-void init_system() {
-    mem_size = get_ram_size();
-    mb = mem_size / (1024 * 1024);
-    log_kernel("RAM: %uMB\n", mb);
-
-    // PMM
-    pmm_init(get_ram_size());
-
+void init() {
     // HEAP
     heap_init();
 
@@ -151,16 +146,24 @@ void init_system() {
 }
 
 void kernel (void) {
+    mem_size = get_ram_size();
+    mb = mem_size / (1024 * 1024);
+
+    // PMM
+    pmm_init(get_ram_size());
+
+    paging_init();
+    boot_info_relocate();
     check_video_mode();
 
-    // int cx = fb.width / 2;
-    // int cy = fb.height / 2;
+    uint64_t ram_max = get_max_ram_address();
 
-    init_system();
-    // __asm__ volatile ("int $14");
+    log_kernel("RAM max address: %llu MiB\n", (unsigned long long)(ram_max / 1024 / 1024));
+    log_kernel("HHDM size: %llu MiB\n", (unsigned long long)(hhdm_get_size() / 1024 / 1024));
+
+    init();
+
     scheduler_start();
-
-    // fb_draw_circle(cx, cy, 200, 0x00FF00);
 
     while (1) {
         // keyboard_poll();

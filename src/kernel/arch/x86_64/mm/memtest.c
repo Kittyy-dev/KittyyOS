@@ -4,6 +4,7 @@
 #include <pmm.h>
 #include <kprint.h>
 #include <panic.h>
+#include <hhdm.h>
 
 void test_hhdm(void) {
     uint64_t phys = 0x100000;

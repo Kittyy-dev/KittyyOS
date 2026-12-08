@@ -26,8 +26,6 @@ void idt_init() {
         set_idt_entry(i, isr_stub_table[i]);
     }
 
-    set_idt_entry(33, isr_stub_table[33]);
-
     load_idt();
 }
 

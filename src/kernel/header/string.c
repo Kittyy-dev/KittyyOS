@@ -7,6 +7,7 @@
 #include <kprint.h>
 #include <stdarg.h>
 #include <paging.h>
+#include <hhdm.h>
 
 void itoa(int value, char *str, int base) {
     char *rc = str;
@@ -483,4 +484,215 @@ char *strchr(const char *str, int c) {
     }
 
     return NULL;
+}
+
+
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdbool.h>
+
+static size_t str_len(const char *s) {
+    size_t n = 0;
+    while (s && s[n]) n++;
+    return n;
+}
+
+static void put_char(char *out, size_t *pos, char c) {
+    out[(*pos)++] = c;
+}
+
+static size_t number_to_str(
+    uint64_t value,
+    char *buf,
+    unsigned base,
+    bool uppercase
+) {
+    const char *digits = uppercase
+        ? "0123456789ABCDEF"
+        : "0123456789abcdef";
+
+    char tmp[65];
+    size_t n = 0;
+
+    do {
+        tmp[n++] = digits[value % base];
+        value /= base;
+    } while (value);
+
+    for (size_t i = 0; i < n; i++)
+        buf[i] = tmp[n - i - 1];
+
+    return n;
+}
+
+int vsprintf(char *out, const char *fmt, va_list args) {
+    size_t pos = 0;
+
+    while (*fmt) {
+        if (*fmt != '%') {
+            put_char(out, &pos, *fmt++);
+            continue;
+        }
+
+        fmt++;
+
+        if (*fmt == '%') {
+            put_char(out, &pos, '%');
+            fmt++;
+            continue;
+        }
+
+        char pad = ' ';
+        unsigned width = 0;
+
+        if (*fmt == '0') {
+            pad = '0';
+            fmt++;
+        }
+
+        while (*fmt >= '0' && *fmt <= '9') {
+            width = width * 10 + (*fmt - '0');
+            fmt++;
+        }
+
+        unsigned length = 0;
+
+        if (*fmt == 'l') {
+            length = 1;
+            fmt++;
+
+            if (*fmt == 'l') {
+                length = 2;
+                fmt++;
+            }
+        } else if (*fmt == 'z') {
+            length = 3;
+            fmt++;
+        }
+
+        char spec = *fmt++;
+
+        char buf[65];
+        size_t n = 0;
+        bool negative = false;
+
+        switch (spec) {
+            case 'c':
+                buf[0] = (char)va_arg(args, int);
+                n = 1;
+                break;
+
+            case 's': {
+                const char *s = va_arg(args, const char *);
+
+                if (!s) {
+                    s = "(null)";
+                }
+
+                n = str_len(s);
+
+                while (width > n) {
+                    put_char(out, &pos, pad);
+                    width--;
+                }
+
+                for (size_t i = 0; i < n; i++) {
+                    put_char(out, &pos, s[i]);
+                }
+
+                continue;
+            }
+
+            case 'd':
+            case 'i': {
+                int64_t value;
+
+                if (length == 2) {
+                    value = va_arg(args, long long);
+                } else if (length == 1) {
+                    value = va_arg(args, long);
+                } else if (length == 3) {
+                    value = va_arg(args, ptrdiff_t);
+                } else {
+                    value = va_arg(args, int);
+                }
+
+                if (value < 0) {
+                    negative = true;
+                    n = number_to_str((uint64_t)(-(value + 1)) + 1, buf, 10, false);
+                } else {
+                    n = number_to_str((uint64_t)value, buf, 10, false);
+                }
+                break;
+            }
+
+            case 'u':
+            case 'x':
+            case 'X': {
+                uint64_t value;
+
+                if (length == 2) {
+                    value = va_arg(args, unsigned long long);
+                } else if (length == 1) {
+                    value = va_arg(args, unsigned long);
+                } else if (length == 3) {
+                    value = va_arg(args, size_t);
+                } else {
+                    value = va_arg(args, unsigned int);
+                }
+
+                unsigned base = spec == 'u' ? 10 : 16;
+
+                n = number_to_str(value, buf, base, spec == 'X');
+                break;
+            }
+
+            case 'p': {
+                uintptr_t value = (uintptr_t)va_arg(args, void *);
+
+                n = number_to_str(value, buf, 16, false);
+                break;
+            }
+
+            default:
+                put_char(out, &pos, '%');
+                put_char(out, &pos, spec);
+                continue;
+        }
+
+        size_t total = n + (negative ? 1 : 0);
+
+        if (negative && pad == ' ') {
+            put_char(out, &pos, '-');
+        }
+
+        while (width > total) {
+            put_char(out, &pos, pad);
+            width--;
+        }
+
+        if (negative && pad == '0') {
+            put_char(out, &pos, '-');
+        }
+
+        for (size_t i = 0; i < n; i++) {
+            put_char(out, &pos, buf[i]);
+        }
+    }
+
+    out[pos] = '\0';
+
+    return (int)pos;
+}
+
+int sprintf(char *out, const char *fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+
+    int result = vsprintf(out, fmt, args);
+
+    va_end(args);
+
+    return result;
 }

@@ -6,7 +6,11 @@
 #include <stdbool.h>
 #include <kprint.h>
 #include <paging.h>
+#include <hhdm.h>
 
+uint8_t page_pool[PAGE_POOL_PAGES * PAGE_SIZE] __attribute__((aligned(PAGE_SIZE)));
+
+static uint64_t next_free_off = 0;
 static uint8_t pmm_bitmap[MAX_PAGES / 8];
 static uint64_t total_pages;
 
@@ -128,6 +132,12 @@ void pmm_init(uint64_t mem_size) {
         total_pages = MAX_PAGES;
     }
 
+    uint64_t hhdm_pages = PMM_MAX_PHYS / PAGE_SIZE;
+
+    if (total_pages > hhdm_pages) {
+        total_pages = hhdm_pages;
+    }
+
     memset(pmm_bitmap, 0xFF, sizeof(pmm_bitmap));
 
     ptr = boot_info->mem;
@@ -156,6 +166,13 @@ void pmm_init(uint64_t mem_size) {
         }
     }
 
+    uint64_t kernel_start = (uint64_t)__kernel_phys_start;
+    uint64_t kernel_end = (uint64_t)__kernel_phys_end;
+
+    pmm_reserve_region(kernel_start, kernel_end - kernel_start);
+    pmm_reserve_region(0, 0x100000);
+    pmm_reserve_region(USER_RESERVE_START, USER_RESERVE_END);
+
     uint64_t free_pages = 0;
     uint64_t used_pages = 0;
 
@@ -166,16 +183,6 @@ void pmm_init(uint64_t mem_size) {
             free_pages++;
         }
     }
-
-    uint64_t kernel_start = (uint64_t)__kernel_phys_start;
-    uint64_t kernel_end = (uint64_t)__kernel_phys_end;
-
-    pmm_reserve_region(kernel_start, kernel_end - kernel_start);
-    pmm_reserve_region(0, 0x100000);
-
-    log_kernel("PMM: Total Pages: %llu\n", (unsigned long long)total_pages);
-    log_kernel("PMM: Free Pages: %llu\n", (unsigned long long)free_pages);
-    log_kernel("PMM: Used Pages: %llu\n", (unsigned long long)used_pages);
 }
 
 uint64_t pmm_alloc_page(void) {
@@ -216,10 +223,27 @@ void pmm_free(void* ptr) {
         return;
     }
 
-    uint64_t phys = (uint64_t)ptr;
+    uint64_t addr = (uint64_t)ptr;
+
+    if (addr < HHDM_BASE) {
+        return;
+    }
+
+    uint64_t phys = addr - HHDM_BASE;
+
     pmm_free_page(phys);
 }
 
 uint64_t pmm_alloc_pages(uint64_t count) {
     return pmm_alloc_internal(count);
+}
+
+void *alloc_page(void) {
+    if (next_free_off + PAGE_SIZE > sizeof(page_pool)) {
+        return NULL;
+    }
+
+    void *p = &page_pool[next_free_off];
+    next_free_off += PAGE_SIZE;
+    return p;
 }

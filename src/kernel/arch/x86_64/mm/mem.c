@@ -12,26 +12,30 @@ uint64_t get_ram_size(void) {
     uint64_t total = 0;
     uint16_t entries = boot_info->mem_entires;
 
-    if (entries > 64) {
-        entries = 64;
+    if (entries > MAX_MEMORY_ENTRIES) {
+        entries = MAX_MEMORY_ENTRIES;
     }
 
-    uint8_t* ptr = boot_info->mem;
+    const uint8_t *ptr = boot_info->mem;
 
     for (uint16_t i = 0; i < entries; i++) {
         uint64_t base;
         uint64_t length;
         uint32_t type;
 
-        memcpy(&base, ptr, 8);
-        memcpy(&length, ptr + 8, 8);
-        memcpy(&type, ptr + 16, 4);
+        memcpy(&base, ptr, sizeof(base));
+        memcpy(&length, ptr + 8, sizeof(length));
+        memcpy(&type, ptr + 16, sizeof(type));
 
         if (type == 1 && length != 0) {
-            if (UINT64_MAX - total < length) {
+            if (base > UINT64_MAX - length) {
                 return 0;
             }
 
+            if (total > UINT64_MAX - length) {
+                return 0;
+            }
+            
             total += length;
         }
 
@@ -42,5 +46,9 @@ uint64_t get_ram_size(void) {
 }
 
 uint64_t get_memory_mb(void) {
-    return mb;
+    return get_ram_size() / (1024 * 1024);
+}
+
+uint64_t get_memory_gb(void) {
+    return get_ram_size() / (1024ULL * 1024 * 1024);
 }

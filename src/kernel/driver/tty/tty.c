@@ -21,6 +21,20 @@ static int tty_rows;
 
 bool tty_active = false;
 
+static bool tty_color_code(tty_t *tty, char c) {
+    uint8_t code = (uint8_t)c;
+
+    if (code >= 0x01 && code <= 0x07) {
+        tty->color = code - 1;
+    } else if (code >= 0x11 && code <= 0x18) {
+        tty->color = code - 0x11 + 8;
+    } else {
+        return false;
+    }
+
+    return true;
+}
+
 static bool tty_init_one(int index) {
     if (index < 0 || index >= TTY_COUNT) {
         return false;
@@ -48,10 +62,11 @@ static bool tty_init_one(int index) {
     tty->hist_head = 0;
     tty->hist_count = 0;
     tty->view_offset = 0;
+    tty->color = KCOLOR_WHITE_ID;
 
     for (int j = 0; j < tty_cols * tty_rows; j++) {
         tty->screen[j].c = ' ';
-        tty->screen[j].color = FB_DEFAULT_FG;
+        tty->screen[j].color = KCOLOR_WHITE_ID;
     }
 
     char name[16];
@@ -100,8 +115,6 @@ static void tty_redraw(tty_t *tty) {
         for (int x = 0; x < tty_cols; x++) {
             tty_cell_t *cell = &tty->screen[y * tty_cols + x];
 
-            cell->color = KCOLOR_WHITE_ID;
-
             kputchar_at(x, y, cell->c, cell->color);
         }
     }
@@ -140,7 +153,7 @@ static void tty_scroll(tty_t *tty) {
             *dst = *src;
 
             if (draw && changed) {
-                kputchar_at(x, y - 1, dst->c, KCOLOR_WHITE_ID);
+                kputchar_at(x, y - 1, dst->c, dst->color);
             }
         }
     }
@@ -151,7 +164,7 @@ static void tty_scroll(tty_t *tty) {
         bool changed = cell->c != ' ';
 
         cell->c = ' ';
-        cell->color = FB_DEFAULT_FG;
+        cell->color = KCOLOR_WHITE_ID;
 
         if (draw && changed) {
             kputchar_at(x, tty_rows - 1, ' ', KCOLOR_WHITE_ID);
@@ -181,7 +194,8 @@ static void tty_draw_view(tty_t *tty) {
 
     for (int y = 0; y < tty_rows; y++) {
         for (int x = 0; x < tty_cols; x++) {
-            kputchar_at(x, y, tty_view_cell(tty, x, y)->c, KCOLOR_WHITE_ID);
+            tty_cell_t *cell = tty_view_cell(tty, x, y);
+            kputchar_at(x, y, cell->c, cell->color);
         }
     }
 
@@ -236,7 +250,8 @@ void tty_cursor_move(tty_t *tty, int delta) {
             fb_cursor_erase();
         }
 
-        kputchar_at(tty->x, tty->y, tty->screen[tty->y * tty_cols + tty->x].c, KCOLOR_WHITE_ID);
+        tty_cell_t *cell = &tty->screen[tty->y * tty_cols + tty->x];
+        kputchar_at(tty->x, tty->y, cell->c, cell->color);
     }
 
     int pos = tty->y * tty_cols + tty->x + delta;
@@ -267,6 +282,10 @@ static void tty_putc(tty_t *tty, char c) {
         return;
     }
 
+    if (tty_color_code(tty, c)) {
+        return;
+    }
+
     if (tty->view_offset != 0) {
         tty->view_offset = 0;
 
@@ -285,7 +304,7 @@ static void tty_putc(tty_t *tty, char c) {
             return;
         }
 
-        tty_put_cell(tty, tty->x, tty->y, ' ', FB_DEFAULT_FG);
+        tty_put_cell(tty, tty->x, tty->y, ' ', KCOLOR_WHITE_ID);
 
         if (tty->active) {
             kputchar_at(tty->x, tty->y, ' ', KCOLOR_WHITE_ID);
@@ -298,10 +317,10 @@ static void tty_putc(tty_t *tty, char c) {
             tty_scroll(tty);
         }
     } else {
-        tty_put_cell(tty, tty->x, tty->y, c, FB_DEFAULT_FG);
+        tty_put_cell(tty, tty->x, tty->y, c, tty->color);
 
         if (tty->active) {
-            kputchar_at(tty->x, tty->y, c, KCOLOR_WHITE_ID);
+            kputchar_at(tty->x, tty->y, c, tty->color);
         }
 
         tty->x++;
@@ -318,10 +337,10 @@ static void tty_putc(tty_t *tty, char c) {
 
     if (tty->active) {
         kcursor(tty->x, tty->y);
-    }
 
-    if (tty->active && boot_info->video_mode == VIDEO_MODE_FB) {
-        fb_move_cursor(tty->x * CHAR_WIDTH, tty->y * CHAR_HEIGHT);
+        if (boot_info->video_mode == VIDEO_MODE_FB) {
+            fb_move_cursor(tty->x * CHAR_WIDTH, tty->y * CHAR_HEIGHT);
+        }
     }
 }
 
@@ -445,10 +464,8 @@ size_t tty_write(vfs_node_t *node, const void *buf, size_t len) {
     const char *data = (const char *)buf;
 
     for (size_t i = 0; i < len; i++) {
-        if (strtok(buf, "\r")) {
-            if (boot_info->video_mode == VIDEO_MODE_FB) {
-                fb_cursor_erase();
-            }
+        if (data[i] == '\r' && boot_info->video_mode == VIDEO_MODE_FB) {
+            fb_cursor_erase();
         }
 
         tty_putc(tty, data[i]);
@@ -497,7 +514,7 @@ void tty_clear(tty_t *tty) {
 
     for (int i = 0; i < tty_cols * tty_rows; i++) {
         tty->screen[i].c = ' ';
-        tty->screen[i].color = 0xFFFFFF;
+        tty->screen[i].color = KCOLOR_WHITE_ID;
     }
 
     if (tty->active) {

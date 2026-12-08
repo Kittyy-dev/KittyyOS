@@ -1,9 +1,16 @@
 #include <pmm.h>
 #include <gdt.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 #include <tss.h>
 #include <panic.h>
+#include <paging.h>
+#include <stack.h>
+
+static struct tss kernel_tss;
+static void *kernel_stack;
+static size_t kernel_stack_size;
 
 struct __attribute__((packed)) {
     struct gdt_entry entries[5];
@@ -36,7 +43,6 @@ void gdt_set_tss(struct gdt_tss_entry *entry, struct tss *tss) {
 }
 
 void gdt_init(void) {
-    static struct tss kernel_tss;
     gdt_set_entry(0, 0, 0, 0, 0);
 
     // Kernel
@@ -47,24 +53,25 @@ void gdt_init(void) {
     gdt_set_entry(3, 0, 0xFFFFF, 0xFA, 0xA0);
     gdt_set_entry(4, 0, 0xFFFFF, 0xF2, 0xCF);
 
-    // Stack
-
-    uint64_t stack = pmm_alloc_pages(4);
-
-    if (stack == 0) {
-        panic("No memory for kernel stack!\n");
-    }
-
     memset(&kernel_tss, 0, sizeof(kernel_tss));
 
-    kernel_tss.rsp0 = stack + (4 * PAGE_SIZE);
+    if (!boot_kernel_stack_create(KERNEL_STACK_DEFAULT_SIZE)) {
+        panic("Cannot allocate kernel stack!\n");
+    }
+
+    kernel_tss.rsp0 = boot_kernel_stack_top();
+
     kernel_tss.iomap_base = sizeof(struct tss);
 
     gdt_set_tss(&gdt.tss, &kernel_tss);
 
     gdt_desc.limit = sizeof(gdt) - 1;
-    gdt_desc.base  = (uint64_t)&gdt;
+    gdt_desc.base = (uint64_t)&gdt;
 
     gdt_load_and_jump(&gdt_desc);
     tss_load();
+}
+
+void tss_set_kernel_stack(uint64_t stack_top) {
+    kernel_tss.rsp0 = stack_top;
 }

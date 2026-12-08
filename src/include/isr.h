@@ -11,26 +11,31 @@ typedef struct {
 } registers_t;
 
 struct isr_frame {
-    uint64_t regs[15];     
+    uint64_t regs[15];
 
-    uint64_t error_code;   
-    uint64_t vector;       
+    uint64_t vector;
+    uint64_t error_code;
 
     uint64_t rip;
     uint64_t cs;
     uint64_t rflags;
+
     uint64_t rsp;
     uint64_t ss;
 };
 
 struct raw_isr_frame {
-    uint64_t regs[15];   
+    uint64_t regs[15];
 
-    uint64_t vector;    
-    uint64_t error_code; 
-    uint64_t rip;        
-    uint64_t cs;         
-    uint64_t rflags;     
+    uint64_t vector;
+    uint64_t error_code;
+
+    uint64_t rip;
+    uint64_t cs;
+    uint64_t rflags;
+
+    uint64_t rsp;
+    uint64_t ss;
 };
 
 typedef void (*isr_handler_t)(void);

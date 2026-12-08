@@ -35,11 +35,24 @@ typedef struct __attribute__((packed)) {
     uint64_t boot_partition_lba;
 
     uint32_t mbr_signature;
+
+    uint8_t reserved2[3];
+
+    uint32_t fb_pitch;
+    uint32_t reserved3;
+    uint64_t fb_virt;
+    uint32_t fb_size;
+
+    uint32_t reserved4;
+    uint64_t fb_pdpt_entry;
 } BootInfo;
 
 _Static_assert(offsetof(BootInfo, drive) == 0xA20, "BootInfo drive offset mismatch");
 _Static_assert(offsetof(BootInfo, boot_partition_lba) == 0xA21, "BootInfo partition LBA offset mismatch");
 _Static_assert(offsetof(BootInfo, mbr_signature) == 0xA29, "BootInfo MBR signature offset mismatch");
+_Static_assert(offsetof(BootInfo, fb_pitch) == 0xA30, "BootInfo fb_pitch offset mismatch");
+_Static_assert(offsetof(BootInfo, fb_virt)  == 0xA38, "BootInfo fb_virt offset mismatch");
+_Static_assert(offsetof(BootInfo, fb_size)  == 0xA40, "BootInfo fb_size offset mismatch");
 
 extern BootInfo *boot_info;
 

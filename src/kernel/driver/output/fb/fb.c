@@ -35,26 +35,13 @@ static uint32_t cursor_saved[CURSOR_ROWS][CHAR_WIDTH];
 static bool cursor_visible = false;
 static bool cursor_drawn = false;
 
-void map_framebuffer(void) {
-    uint64_t fb_addr = boot_info->framebuffer;
-    uint64_t fb_size = (uint64_t)fb.pitch * fb.height;
-
-    uint64_t start = fb_addr & ~0xFFFULL;
-    uint64_t end = (fb_addr + fb_size + 0xFFFULL) & ~0xFFFULL;
-
-    for (uint64_t addr = start; addr < end; addr += 0x1000) {
-        map_page(addr, addr, PAGE_PRESENT | PAGE_RW);
-    }
-}
-
-void fb_init() {
-    fb.pitch = *(uint16_t*)(boot_info->fb_mode + 0x10);
-    fb.width = boot_info->screen_width;
-    fb.height = boot_info->screen_height;
-    fb.bpp = boot_info->bpp;
+void fb_init(void) {
+    fb.pitch    = boot_info->fb_pitch;
+    fb.width    = boot_info->screen_width;
+    fb.height   = boot_info->screen_height;
+    fb.bpp      = boot_info->bpp;
     fb.physbase = boot_info->framebuffer;
-
-    map_framebuffer();
+    fb.base     = (volatile uint8_t *)boot_info->fb_virt;
 }
 
 uint32_t fb_color_from_kcolor(KColor color) {
@@ -67,7 +54,7 @@ uint32_t fb_color_from_kcolor(KColor color) {
 
 void fb_test_rect(void) {
     volatile uint8_t *fb_addr =
-        (volatile uint8_t *)(uintptr_t)fb.physbase;
+        (volatile uint8_t *)(uintptr_t)fb.base;
 
     for (int y = 0; y < 100; y++) {
         for (int x = 0; x < 100; x++) {
@@ -103,7 +90,7 @@ void fb_putpixel(int x, int y, uint32_t color) {
     }
 
     volatile uint8_t *fb_addr =
-        (volatile uint8_t *)(uintptr_t)fb.physbase;
+        (volatile uint8_t *)(uintptr_t)fb.base;
 
     uint32_t offset = y * fb.pitch + x * (fb.bpp / 8);
 
@@ -133,7 +120,7 @@ static uint32_t fb_getpixel(int x, int y) {
         return 0;
     }
 
-    volatile uint8_t *base = (volatile uint8_t*)(uintptr_t)fb.physbase;
+    volatile uint8_t *base = (volatile uint8_t*)(uintptr_t)fb.base;
 
     uint32_t offset = y * fb.pitch + x * (fb.bpp / 8);
 
@@ -329,7 +316,7 @@ void fb_clear_screen() {
 }
 
 void fb_scroll_screen(void) {
-    volatile uint8_t *fb_addr = (volatile uint8_t *)(uintptr_t)fb.physbase;
+    volatile uint8_t *fb_addr = (volatile uint8_t *)(uintptr_t)fb.base;
 
     uint32_t scroll_pixels = CHAR_HEIGHT;
 
