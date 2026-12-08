@@ -1,5 +1,7 @@
+#include <heap.h>
 #include <bootinfo.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <fb.h>
 #include <font.h>
@@ -9,10 +11,15 @@
 #include <vga.h>
 #include <stdarg.h>
 #include <kprint.h>
+#include <vfs.h>
+#include <devfs.h>
 
 #define CURSOR_ROWS 1
+#define VGA_TEXT_MEMORY ((volatile uint16_t *)0xB8000)
 
 FBInfo fb = {0};
+
+fb_device_t fb_device = {0};
 
 int fb_x = 0;
 int fb_y = 0;
@@ -361,4 +368,154 @@ void fb_putc(char c) {
     cursor_visible = 1;
     cursor_blink_ticks = 0;
     fb_cursor_draw();
+}
+
+void fb_device_init(void) {
+    if (boot_info->video_mode == VIDEO_MODE_FB) {
+        fb_device.mode = FB_DEVICE_FRAMEBUFFER;
+        fb_device.cols = fb.width / CHAR_WIDTH;
+        fb_device.rows = fb.height / CHAR_HEIGHT;
+    } else {
+        fb_device.mode = FB_DEVICE_TEXT;
+        fb_device.cols = 80;
+        fb_device.rows = 25;
+
+        fb_device.text_buffer = kmalloc(80 * 25);
+
+        if (!fb_device.text_buffer) {
+            return;
+        }
+
+        memset(fb_device.text_buffer, ' ', 80 * 25);
+    }
+}
+
+size_t fb_device_read(vfs_node_t *node, void *buf, size_t len) {
+    (void)node;
+
+    if (!buf || !fb.base || len == 0) {
+        return 0;
+    }
+
+    size_t fb_size = (size_t)fb.pitch * fb.height;
+
+    if (len > fb_size) {
+        len = fb_size;
+    }
+
+    uint8_t *dst = buf;
+
+    for (size_t i = 0; i < len; i++) {
+        dst[i] = fb.base[i];
+    }
+
+    return len;
+}
+
+size_t fb_device_write(vfs_node_t *node, const void *buf, size_t len) {
+    if (!node || !buf || len == 0) {
+        return 0;
+    }
+
+    devfs_device_t *device = (devfs_device_t *)node->internal;
+
+    if (!device || !device->private_data) {
+        return 0;
+    }
+
+    fb_device_t *fbdev = (fb_device_t *)device->private_data;
+
+    if (fbdev->mode == FB_DEVICE_FRAMEBUFFER) {
+        size_t fb_size = (size_t)fb.pitch * fb.height;
+
+        if (len > fb_size) {
+            len = fb_size;
+        }
+
+        const uint8_t *src = buf;
+
+        for (size_t i = 0; i < len; i++) {
+            fb.base[i] = src[i];
+        }
+
+        return len;
+    }
+
+    if (fbdev->mode == FB_DEVICE_TEXT) {
+        size_t text_size = 80 * 25;
+
+        if (len > text_size) {
+            len = text_size;
+        }
+
+        memcpy(fbdev->text_buffer, buf, len);
+
+        return len;
+    }
+
+    return 0;
+}
+
+void fb_device_clear(void) {
+    if (fb_device.mode == FB_DEVICE_FRAMEBUFFER) {
+        fb_clear_screen();
+        return;
+    }
+
+    if (fb_device.mode == FB_DEVICE_TEXT) {
+        memset(fb_device.text_buffer, ' ', 80 * 25);
+
+        for (int i = 0; i < 80 * 25; i++) {
+            VGA_TEXT_MEMORY[i] = (uint16_t)' ' | ((uint16_t)0x07 << 8);
+        }
+    }
+}
+
+void fb_device_putc(int x, int y, char c, uint32_t color) {
+    if (fb_device.mode == FB_DEVICE_FRAMEBUFFER) {
+        if (x < 0 || x >= fb_device.cols || y < 0 || y >= fb_device.rows) {
+            return;
+        }
+
+        fb_putchar_at(x * CHAR_WIDTH, y * CHAR_HEIGHT, c, fb_color_from_kcolor(color));
+
+        return;
+    }
+
+    if (fb_device.mode == FB_DEVICE_TEXT) {
+        if (x < 0 || x >= 80 || y < 0 || y >= 25) {
+            return;
+        }
+
+        if (!fb_device.text_buffer) {
+            return;
+        }
+
+        fb_device.text_buffer[y * 80 + x] = c;
+
+        uint8_t attr = (uint8_t)color;
+
+        VGA_TEXT_MEMORY[y * 80 + x] = (uint16_t)(uint8_t)c | ((uint16_t)attr << 8);
+    }
+}
+
+void fb_device_scroll(void) {
+    if (fb_device.mode == FB_DEVICE_FRAMEBUFFER) {
+        fb_scroll_screen();
+        return;
+    }
+
+    if (fb_device.mode == FB_DEVICE_TEXT) {
+        memmove(fb_device.text_buffer, fb_device.text_buffer + 80, 80 * 24);
+
+        memset(fb_device.text_buffer + 80 * 24, ' ', 80);
+
+        for (int y = 0; y < 25; y++) {
+            for (int x = 0; x < 80; x++) {
+                char c = fb_device.text_buffer[y * 80 + x];
+
+                VGA_TEXT_MEMORY[y * 80 + x] = (uint16_t)(uint8_t)c | ((uint16_t)0x07 << 8);
+            }
+        }
+    }
 }

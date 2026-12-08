@@ -16,7 +16,9 @@
 #include <heap.h>
 #include <block.h>
 #include <partition.h>
+#include <fb.h>
 #include <fs_detect.h>
+#include <bootinfo.h>
 
 bool devfs_active = false;
 
@@ -56,6 +58,33 @@ static vfs_node_t *devfs_create_file(vfs_node_t* dir, const char* name) {
 
     node->next = dir->children;
     dir->children = node;
+
+    return node;
+}
+
+static vfs_node_t *devfs_register_device_at(vfs_node_t *dir, const char *name, size_t (*read)(vfs_node_t *, void *, size_t), size_t (*write)(vfs_node_t *, const void *, size_t), void *private_data) {
+    if (!dir || !dir->is_dir || !name) {
+        return NULL;
+    }
+
+    devfs_device_t *device = kmalloc(sizeof(devfs_device_t));
+
+    if (!device) {
+        return NULL;
+    }
+
+    device->read = read;
+    device->write = write;
+    device->private_data = private_data;
+
+    vfs_node_t *node = devfs_create_file(dir, name);
+
+    if (!node) {
+        kfree(device);
+        return NULL;
+    }
+
+    node->internal = device;
 
     return node;
 }
@@ -159,42 +188,14 @@ static size_t devzero_write(vfs_node_t *node, const void *buf, size_t len) {
     return len;
 }
 
-vfs_node_t *devfs_register_device(const char *name, size_t (*read)(vfs_node_t *node, void *buf, size_t len), size_t (*write)(vfs_node_t *node, const void *buf, size_t len), void *private_data) {
-    if (!name) {
-        return NULL;
-    }
-
+vfs_node_t *devfs_register_device(const char *name, size_t (*read)(vfs_node_t *, void *, size_t), size_t (*write)(vfs_node_t *, const void *, size_t), void *private_data) {
     vfs_node_t *root = vfs_resolve_path("/dev");
 
-    if (!root) {
+    if (!root || root->fs != &devfs) {
         return NULL;
     }
 
-    if (root->fs != &devfs) {
-        return NULL;
-    }
-
-    vfs_node_t *node = devfs_create_file(root, name);
-
-    if (!node) {
-        return NULL;
-    }
-
-    devfs_device_t *device = kmalloc(sizeof(devfs_device_t));
-
-    if (!device) {
-        kfree(node->name);
-        kfree(node);
-        return NULL;
-    }
-
-    device->read = read;
-    device->write = write;
-    device->private_data = private_data;
-
-    node->internal = device;
-
-    return node;
+    return devfs_register_device_at(root, name, read, write, private_data);
 }
 
 void devfs_init(void) {
@@ -202,6 +203,10 @@ void devfs_init(void) {
 
     devfs_register_device("null", devnull_read, devnull_write, NULL);
     devfs_register_device("zero", devzero_read, devzero_write, NULL);
+
+    fb_device_init();
+
+    devfs_register_device("fb0", fb_device_read, fb_device_write, &fb_device);
 
     tty_init();
 

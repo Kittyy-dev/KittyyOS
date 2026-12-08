@@ -92,8 +92,6 @@ void pci_scan_function(uint8_t bus, uint8_t slot, uint8_t func) {
 
     // AHCI
     if (class_code == 0x01 && subclass == 0x06 && prog_if == 0x01) {
-        log_kernel("AHCI Controller found at %u:%u.%u\n", bus, slot, func);
-
         if (!pci_ahci_found) {
             pci_ahci_found = 1;
             pci_ahci_bus = bus;
@@ -111,14 +109,10 @@ void pci_scan_function(uint8_t bus, uint8_t slot, uint8_t func) {
             pci_xhci_slot = slot;
             pci_xhci_func = func;
         }
-
-        log_kernel("xHCI Controller found at %u:%u.%u\n");
     }
 
     // NVMe
     if (class_code == 0x01 && subclass == 0x08 && prog_if == 0x02) {
-        log_kernel("NVMe Controller found at %u:%u.%u\n", bus, slot, func);
-
         if (!pci_nvme_found) {
             pci_nvme_found = 1;
             pci_nvme_bus = bus;
@@ -130,8 +124,6 @@ void pci_scan_function(uint8_t bus, uint8_t slot, uint8_t func) {
     // IDE/ATA
     if (class_code == 0x01 && subclass == 0x01) {
         pci_ide_found = 1;
-
-        log_kernel("IDE Controller found at %u:%u.%u\n", bus, slot, func);
     }
 
 
@@ -209,10 +201,6 @@ void pci_scan(void) {
                 pci_scan_function(bus, slot, func);
             }
         }
-    }
-
-    if (!pci_network_found) {
-        log_kernel("No PCI network controller found!\n");
     }
 }
 

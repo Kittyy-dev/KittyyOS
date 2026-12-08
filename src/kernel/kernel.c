@@ -32,7 +32,6 @@
 #include <cpu.h>
 #include <pci.h>
 #include <devfs.h>
-#include <memtest.h>
 #include <fat32.h>
 #include <fat12.h>
 #include <scheduler.h>
@@ -45,50 +44,28 @@ uint16_t mem_count;
 uint64_t mem_size;
 uint64_t mb;
 
-// idt main function
-void idt_start() {
-    idt_init();
-    isr_install();
-}
-
 void init() {
     // HEAP
     heap_init();
 
-    // Test
-    log_kernel("Testing memory...\n");
-    test_hhdm();
-    test_pmm();
-
-    acpi_map_bios_region();
-
     // GDT
     gdt_init();
-    log_kernel("GDT Loaded!\n");
 
     // IDT
-    idt_start();
-    log_kernel("IDT Loaded!\n");
+    idt_init();
+    isr_install();
+
+    // TSC
+    calibrate_tsc();
 
     // PIT
     pit_init(100);
-
-    // TSC
-    uint32_t eax;
-    calibrate_tsc();
-    log_kernel("TSC calibrated!\n");
 
     // Boot device check
     storage_init();
 
     // VFS Root
     vfs_init();
-
-    // tmp fs
-    vfs_register(&ramfs_fs);
-    vfs_mkdir(vfs_root, "tmp");
-    vfs_mount("/tmp", "ramfs");
-    log_kernel("TmpFS mounted!\n");
 
     // Devfs
     vfs_register(&devfs);
@@ -105,6 +82,12 @@ void init() {
 
     devfs_init();
     log_kernel("DevFS mounted!\n");
+
+    // tmp fs
+    vfs_register(&ramfs_fs);
+    vfs_mkdir(vfs_root, "tmp");
+    vfs_mount("/tmp", "ramfs");
+    log_kernel("TmpFS mounted!\n");
 
     // Root
     vfs_register(&fat32_fs);
@@ -155,11 +138,6 @@ void kernel (void) {
     paging_init();
     boot_info_relocate();
     check_video_mode();
-
-    uint64_t ram_max = get_max_ram_address();
-
-    log_kernel("RAM max address: %llu MiB\n", (unsigned long long)(ram_max / 1024 / 1024));
-    log_kernel("HHDM size: %llu MiB\n", (unsigned long long)(hhdm_get_size() / 1024 / 1024));
 
     init();
 

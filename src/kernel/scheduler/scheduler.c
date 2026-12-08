@@ -316,9 +316,19 @@ void scheduler_reap_zombies(void) {
         }
 
         void *stack = (void *)(uintptr_t)task->kernel_stack;
-
         task->kernel_stack = 0;
         task->rsp = 0;
+
+        spin_unlock_irqrestore(&scheduler_lock, flags);
+
+        fd_destroy_task(task);
+
+        if (stack) {
+            kfree(stack);
+        }
+
+        spin_lock_irqsave(&scheduler_lock, flags);
+
         task->state = TASK_UNUSED;
 
         if (task_count > 0) {
@@ -326,10 +336,6 @@ void scheduler_reap_zombies(void) {
         }
 
         spin_unlock_irqrestore(&scheduler_lock, flags);
-
-        if (stack) {
-            kfree(stack);
-        }
     }
 }
 

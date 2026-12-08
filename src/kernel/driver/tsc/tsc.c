@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include <ports.h>
+#include <stdbool.h>
 
 uint64_t tsc_freq = 0;
 
@@ -37,7 +38,6 @@ void calibrate_tsc() {
     uint64_t end = rdtsc();
     uint64_t diff = end - start;
 
-    // 65536 PIT‑Ticks ≈ 54.9254 ms → CPU Hz ≈ diff / 0.0549
     tsc_freq = (uint64_t)((double)diff * 18.2065);
 }
 

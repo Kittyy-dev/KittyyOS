@@ -29,5 +29,6 @@ void u64toa(uint64_t value, char *str, int base);
 void append_string(char *out, size_t *i, const char *s);
 void *memcpy(void* dest, const void* src, size_t n);
 void *memset(void* dest, int c, size_t n);
+void *memmove(void *dest, const void *src, size_t n);
 
 #endif

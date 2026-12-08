@@ -49,21 +49,18 @@ void ata_dma_init(void) {
     uint16_t device = id >> 16;
 
     if (vendor != 0x8086 || device != 0x7010) {
-        log_error("PIIX3 IDE controller not found!\n");
         return;
     }
 
     uint32_t bar4 = pci_read32(0, 1, 1, 0x20);
 
     if (!(bar4 & 1)) {
-        log_error("IDE BAR4 is not an IO BAR!\n");
         return;
     }
 
     bmide_base = bar4 & 0xFFFC;
 
     if (bmide_base == 0) {
-        log_error("Invalid BMIDE base!\n");
         return;
     }
 
@@ -74,12 +71,8 @@ void ata_dma_init(void) {
     command = pci_read16(0, 1, 1, 0x04);
 
     if (!(command & (1 << 2))) {
-        log_error("PCI Bus Master Enable failed!\n");
         return;
     }
-
-    log_kernel("BMIDE base: 0x%x\n", bmide_base);
-    log_kernel("PCI Bus Master enabled!\n");
 }
 
 static inline uint32_t virt_to_phys(void* v) {
@@ -473,7 +466,6 @@ int ata_find_boot_disk(ata_device_t *device) {
                 continue;
 
             if (mbr_matches_boot_disk(mbr)) {
-                log_kernel("Boot disk found: channel: %d drive: %d\n", channel, drive);
                 return 0;
             }
         }

@@ -21,7 +21,7 @@ void vfs_register(filesystem_t* fs) {
 }
 
 static vfs_node_t* vfs_find_child(vfs_node_t* dir, const char* name) {
-    if (!dir) {
+    if (!dir || !name) {
         return NULL;
     }
 
@@ -33,6 +33,10 @@ static vfs_node_t* vfs_find_child(vfs_node_t* dir, const char* name) {
         }
 
         child = child->next;
+    }
+
+    if (dir->fs && dir->fs->lookup) {
+        return dir->fs->lookup(dir, name);
     }
 
     return NULL;
@@ -462,7 +466,6 @@ void vfs_init(void) {
     vfs_root = kmalloc(sizeof(vfs_node_t));
 
     if (!vfs_root) {
-        log_error("Cannot allocate VFS root!\n");
         return;
     }
 
@@ -471,7 +474,6 @@ void vfs_init(void) {
     vfs_root->name = strdup("/");
 
     if (!vfs_root->name) {
-        log_error("Cannot allocate VFS root name!\n");
         return;
     }
 

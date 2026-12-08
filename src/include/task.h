@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include <stdbool.h>
+#include <fd.h>
 
 #define TASK_STACK_SIZE 16384
 #define TASK_NAME_MAX 16
@@ -77,6 +79,8 @@ struct task {
     struct user_memory user_mem;
 
     struct task *next;
+
+    file_t *fds[FD_MAX];
 };
 
 struct context {

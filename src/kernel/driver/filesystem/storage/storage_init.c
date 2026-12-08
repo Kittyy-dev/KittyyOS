@@ -129,13 +129,10 @@ int mbr_matches_boot_disk(const uint8_t* mbr) {
 
 void storage_init() {
     // PCI Driver
-    log_kernel("Scanning PCI!\n");
     pci_scan();
 
     if (pci_ahci_found == 1) {
         ahci_init();
-        
-        log_kernel("Selected AHCI\n");
 
         port = ahci_find_port();
         
@@ -153,7 +150,7 @@ void storage_init() {
                 g_use_ahci = 1;
             }
         } else {
-            log_error("Boot disk not found on AHCI!\n");
+            return;
         }
     }
 
@@ -174,7 +171,7 @@ void storage_init() {
 
             g_use_ata = 1;
         } else {
-            log_error("Boot disk not found on ATA/IDE!\n");
+            return;
         }
     }
 

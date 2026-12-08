@@ -41,6 +41,8 @@ typedef struct filesystem {
     void (*umount)(void *internal);
     void (*load_children)(vfs_node_t *node);
 
+    vfs_node_t* (*lookup)(vfs_node_t *dir, const char *name);
+
     vfs_node_t* (*create_file)(vfs_node_t* dir, const char* name);
     vfs_node_t* (*create_dir)(vfs_node_t* dir, const char* name);
 

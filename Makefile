@@ -15,9 +15,10 @@ KERNEL_LINK_FILES = build/kernel/object/start.o build/kernel/object/kernel.o bui
 	build/kernel/object/irq0.o build/kernel/object/kprint.o build/kernel/object/kcolors.o  build/kernel/object/ahci.o build/kernel/object/bootinfo.o \
 	build/kernel/object/pci.o build/kernel/object/fs.o build/kernel/object/devfs.o build/kernel/object/tty.o build/kernel/object/scheduler_asm.o \
 	build/kernel/object/scheduler_bin.o build/kernel/object/procfs.o build/kernel/object/elf.o build/kernel/object/context_switch.o build/kernel/object/keyboard.o \
-	build/kernel/object/sched.o build/kernel/object/find_part.o build/kernel/object/memtest.o build/kernel/object/shell.o build/kernel/object/partition.o \
+	build/kernel/object/sched.o build/kernel/object/find_part.o build/kernel/object/shell.o build/kernel/object/partition.o \
 	build/kernel/object/fs_detect.o build/kernel/object/logs.o build/kernel/object/block.o build/kernel/object/irq14.o build/kernel/object/irq1.o \
-	build/kernel/object/usr.o build/kernel/object/page_fault.o build/kernel/object/hhdm.o build/kernel/object/entry_asm.o
+	build/kernel/object/usr.o build/kernel/object/page_fault.o build/kernel/object/hhdm.o build/kernel/object/entry_asm.o build/kernel/object/fd.o \
+	
 
 prepare:
 	@mkdir -p build/iso
@@ -107,7 +108,6 @@ kernel:
 	x86_64-elf-gcc $(CFLAGS) -c src/kernel/driver/filesystem/procfs/procfs.c -o build/kernel/object/procfs.o
 	x86_64-elf-gcc $(CFLAGS) -c src/kernel/scheduler/sched.c -o build/kernel/object/sched.o
 	x86_64-elf-gcc $(CFLAGS) -c src/kernel/driver/filesystem/fat32/find_part.c -o build/kernel/object/find_part.o
-	x86_64-elf-gcc $(CFLAGS) -c src/kernel/arch/x86_64/mm/memtest.c -o build/kernel/object/memtest.o
 	x86_64-elf-gcc $(CFLAGS) -c src/kernel/shell/shell.c -o build/kernel/object/shell.o
 	x86_64-elf-gcc $(CFLAGS) -c src/kernel/driver/filesystem/storage/partition.c -o build/kernel/object/partition.o
 	x86_64-elf-gcc $(CFLAGS) -c src/kernel/driver/filesystem/storage/fs_detect.c -o build/kernel/object/fs_detect.o
@@ -120,6 +120,7 @@ kernel:
 	x86_64-elf-gcc $(CFLAGS) -c src/kernel/arch/x86_64/mm/stack.c -o build/kernel/object/stack.o
 	x86_64-elf-gcc $(CFLAGS) -c src/kernel/arch/x86_64/mm/hhdm.c -o build/kernel/object/hhdm.o
 	x86_64-elf-gcc $(CFLAGS) -c src/kernel/config/autostart.c -o build/kernel/object/autostart.o
+	x86_64-elf-gcc $(CFLAGS) -c src/kernel/driver/fd/fd.c -o build/kernel/object/fd.o
 
 	@echo "Compiling Kernel..."
 

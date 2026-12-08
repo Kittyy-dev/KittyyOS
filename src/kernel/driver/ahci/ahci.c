@@ -19,7 +19,6 @@ int ahci_disk_port = -1;
 
 int ahci_init(void) {
     if (!pci_ahci_found) {
-        log_error("No AHCI controller!\n");
         return 1;
     }
 
@@ -71,8 +70,6 @@ int ahci_find_port(void) {
             continue;
         }
 
-        log_kernel("Checking AHCI port %d...\n", i);
-
         if (ahci_read(i, 0, 1, mbr) != 0) {
             continue;
         }
@@ -113,14 +110,12 @@ static int ahci_rw(uint8_t port_num, uint64_t lba, uint16_t count, void *buffer,
     uint64_t buf_phys = ahci_buf_phys(buffer, bytes);
 
     if (!buf_phys) {
-        log_error("AHCI: buffer %p not mapped/contiguous!\n", buffer);
         return -6;
     }
 
     port->ie = 0;
 
     if (ahci_stop_engine(port) != 0) {
-        log_error("AHCI timeout stopping engine! CMD: %08x\n", port->cmd);
         return -2;
     }
 
@@ -186,8 +181,6 @@ static int ahci_rw(uint8_t port_num, uint64_t lba, uint16_t count, void *buffer,
         }
 
         if (--timeout == 0) {
-            log_error("AHCI %s timeout! CI: %08x IS: %08x TFD: %08x\n", write ? "write" : "read", port->ci, port->is, port->tfd);
-
             port->cmd &= ~HBA_PORT_CMD_ST;
             return -4;
         }
@@ -199,7 +192,6 @@ static int ahci_rw(uint8_t port_num, uint64_t lba, uint16_t count, void *buffer,
 
     while (port->cmd & HBA_PORT_CMD_CR) {
         if (--timeout == 0) {
-            log_error("AHCI timeout waiting for CR!\n");
             return -5;
         }
     }
@@ -316,7 +308,6 @@ int ahci_get_device_info(int port, ahci_device_info_t *info) {
     uint16_t identify[256] __attribute__((aligned(4096)));
 
     if (ahci_identify((uint8_t)port, identify) != 0) {
-        log_error("AHCI IDENTIFY failed on port %d\n", port);
         return -2;
     }
 
@@ -347,7 +338,6 @@ int ahci_get_device_info(int port, ahci_device_info_t *info) {
 
     if (info->sector_count == 0 ||
         info->sector_size == 0) {
-        log_error("Invalid IDENTIFY information!\n");
         return -3;
     }
 

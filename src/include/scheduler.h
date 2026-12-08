@@ -16,6 +16,7 @@ size_t scheduler_get_task_count(void);
 size_t scheduler_get_task_capacity(void);
 
 struct task *scheduler_get_task(size_t index);
+struct task *current_task_get(void);
 
 void register_scheduler(struct scheduler_ops *ops);
 void scheduler_tick(void);

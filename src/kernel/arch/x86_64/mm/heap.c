@@ -103,10 +103,6 @@ void heap_init(void) {
 
     heap_base = (uint8_t *)virt;
 
-    log_kernel("HEAP Phys: %llx\n", (unsigned long long)heap_phys);
-    log_kernel("HEAP Virt: %llx\n", (unsigned long long)heap_base);
-    log_kernel("HEAP End: %llx\n", (unsigned long long)(heap_base + HEAP_INITIAL_SIZE));
-
     memset(heap_base, 0, HEAP_INITIAL_SIZE);
 
     heap_capacity = HEAP_INITIAL_SIZE;
@@ -119,8 +115,6 @@ void heap_init(void) {
     heap_head = first_block;
 
     used_bytes = 0;
-
-    log_kernel("HEAP: Initialized!\n");
 }
 
 void kfree(void *ptr) {

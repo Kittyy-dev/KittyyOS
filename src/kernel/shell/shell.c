@@ -1084,8 +1084,7 @@ void shell_run(void) {
             shell_readfile(tty1, input + (input[8] ? 9 : 8));
         } else if (strncmp(input, "disasmram", 9) == 0 && (input[9] == ' ' || input[9] == '\0')) {
             shell_disasmram(tty1, input + (input[9] ? 10 : 9));
-        } 
-        else if (input[0] != '\0') {
+        } else if (input[0] != '\0') {
             vfs_write(tty1, "Unknown command\n", 16);
         }
     }

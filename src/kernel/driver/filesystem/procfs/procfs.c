@@ -12,12 +12,8 @@
 #include <string.h>
 #include <tsc.h>
 #include <proc.h>
+#include <fd.h>
 #include <mem.h>
-
-#define TSC_HZ 1000000000ULL
-#define PROC_BUFFER_SIZE 4096
-
-// Proc node types
 
 typedef enum {
     PROC_ROOT,
@@ -26,7 +22,9 @@ typedef enum {
     PROC_CPUINFO,
     PROC_TASK_DIR,
     PROC_TASK_STATUS,
-    PROC_TASK_CMDLINE
+    PROC_TASK_CMDLINE,
+    PROC_SELF,
+    PROC_FD_DIR
 } proc_type_t;
 
 typedef struct {
@@ -179,6 +177,50 @@ static size_t proc_format_uptime(char *buf, size_t len, uint64_t seconds, uint64
     buf[pos] = '\0';
 
     return pos;
+}
+
+static vfs_node_t *proc_lookup(vfs_node_t *dir, const char *name) {
+    if (!dir || !name || !dir->internal) {
+        return NULL;
+    }
+
+    proc_node_t *internal = (proc_node_t *)dir->internal;
+
+    if (internal->type != PROC_FD_DIR) {
+        return NULL;
+    }
+
+    uint64_t fd = 0;
+
+    if (!name[0]) {
+        return NULL;
+    }
+
+    for (size_t i = 0; name[i]; i++) {
+        if (name[i] < '0' || name[i] > '9') {
+            return NULL;
+        }
+
+        fd = fd * 10 + (uint64_t)(name[i] - '0');
+
+        if (fd >= FD_MAX) {
+            return NULL;
+        }
+    }
+
+    struct task *task = current_task_get();
+
+    if (!task) {
+        return NULL;
+    }
+
+    file_t *file = fd_get(task, (int)fd);
+
+    if (!file || !file->node) {
+        return NULL;
+    }
+
+    return file->node;
 }
 
 static void proc_putc(char *buf, size_t len, size_t *pos, const char c) {
@@ -575,6 +617,7 @@ static filesystem_t procfs = {
     .mount = proc_mount,
     .create_file = proc_create_file,
     .create_dir = proc_create_dir,
+    .lookup = proc_lookup,
     .read = proc_read,
     .write = proc_write,
     .delete = proc_delete
@@ -590,6 +633,14 @@ void proc_populate(vfs_node_t *root) {
     proc_add_node(root, "cpuinfo", false, PROC_CPUINFO, NULL);
 
     proc_populate_tasks(root);
+
+    vfs_node_t *self = proc_add_node(root, "self", true, PROC_SELF, NULL);
+
+    if (!self) {
+        return;
+    }
+
+    proc_add_node(self, "fd", true, PROC_FD_DIR, NULL);
 }
 
 void proc_init() {
