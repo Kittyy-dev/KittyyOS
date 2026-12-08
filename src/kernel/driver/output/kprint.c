@@ -139,7 +139,7 @@ void kprint(const char *s) {
         }
     }
 
-    log_tty_write("", start);
+    log_tty_write(WHITE, start);
 }
 
 void check_video_mode(void) {

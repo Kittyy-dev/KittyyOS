@@ -19,6 +19,7 @@
 #include <spinlock.h>
 #include <panic.h>
 #include <gdt.h>
+#include <config_kernel.h>
 
 static volatile bool scheduler_ready = false;
 
@@ -42,7 +43,6 @@ extern char __user_text_end[];
 
 extern void enter_user_mode(uint64_t rip, uint64_t rsp, uint64_t kernel_stack_top) __attribute__((noreturn));
 extern void task_user_trampoline(void);
-
 extern void entry_usr(void);
 
 static uint64_t scheduler_alloc_ngid(void) {
@@ -578,6 +578,7 @@ struct task *task_create(task_entry_t entry) {
     return task_create_name(entry, "unknown");
 }
 
+
 void systemmanager() {
     proc_init();
 
@@ -619,12 +620,36 @@ void tty_task(void) {
 void log_task(void) {
     log_run();
 
+    logs_ready = true;
+
     while (1) {
         yield();
     }
 }
 
 void SystemModuleLauncher(void) {
+    log_kernel("launcher: start\n");
+
+    bool saw_shell = false;
+    bool saw_logs = false;
+
+    while (!shell_ready || !logs_ready) {
+        if (shell_ready && !saw_shell) {
+            saw_shell = true;
+            log_kernel("Launcher: shell ready\n");
+        }
+
+        if (logs_ready && !saw_logs) {
+            saw_logs = true;
+            log_kernel("Launcher: logs ready\n");
+        }
+
+        yield();
+    }
+
+    log_kernel("launcher: apply\n");
+    autostart_apply();
+
     while (1) {
         yield();
     }

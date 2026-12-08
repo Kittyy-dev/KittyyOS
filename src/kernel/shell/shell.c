@@ -8,6 +8,7 @@
 #include <devfs.h>
 #include <kprint.h>
 #include <string.h>
+#include <config_kernel.h>
 
 #define BYTES_PER_LINE 8
 #define READRAM_MAX 4096
@@ -1018,6 +1019,8 @@ void shell_run(void) {
     keyboard_enabled = true;
 
     vfs_write(tty1, "Welcome to KittyyOS!\n", 21);
+
+    shell_ready = true;
 
     while (1) {
         vfs_write(tty1, prompt, 15);

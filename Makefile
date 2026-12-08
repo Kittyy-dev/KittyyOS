@@ -7,7 +7,7 @@ UEFI_CC = x86_64-w64-mingw32-gcc
 UEFI_LDFLAGS = -nostdlib -Wl,--subsystem,10 -Wl,--entry,efi_entry
 
 KERNEL_LINK_FILES = build/kernel/object/start.o build/kernel/object/kernel.o build/kernel/object/isr_stub.o build/kernel/object/idt.o build/kernel/object/vga.o \
-	build/kernel/object/mmu.o build/kernel/object/disk.o build/kernel/object/storage_init.o build/kernel/object/cd.o \
+	build/kernel/object/mmu.o build/kernel/object/disk.o build/kernel/object/storage_init.o build/kernel/object/cd.o build/kernel/object/autostart.o \
 	build/kernel/object/ata_dma.o build/kernel/object/fadt.o build/kernel/object/gdt.o build/kernel/object/gdt_load.o build/kernel/object/ports.o \
 	build/kernel/object/isr.o build/kernel/object/string.o build/kernel/object/heap.o build/kernel/object/fat32.o build/kernel/object/panic.o build/kernel/object/pmm.o \
 	build/kernel/object/dma.o build/kernel/object/mem.o build/kernel/object/tsc.o build/kernel/object/cpu.o build/kernel/object/vfs.o build/kernel/object/fat12.o \
@@ -119,6 +119,7 @@ kernel:
 	x86_64-elf-gcc $(CFLAGS) -c src/kernel/arch/x86_64/handler/page_fault.c -o build/kernel/object/page_fault.o
 	x86_64-elf-gcc $(CFLAGS) -c src/kernel/arch/x86_64/mm/stack.c -o build/kernel/object/stack.o
 	x86_64-elf-gcc $(CFLAGS) -c src/kernel/arch/x86_64/mm/hhdm.c -o build/kernel/object/hhdm.o
+	x86_64-elf-gcc $(CFLAGS) -c src/kernel/config/autostart.c -o build/kernel/object/autostart.o
 
 	@echo "Compiling Kernel..."
 
