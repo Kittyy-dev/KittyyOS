@@ -152,6 +152,13 @@ static bool devfs_delete(vfs_node_t *node) {
         return false;
     }
 
+    devfs_device_t *device = (devfs_device_t *)node->internal;
+
+    if (device) {
+        kfree(device);
+        node->internal = NULL;
+    }
+
     return true;
 }
 

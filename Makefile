@@ -169,10 +169,15 @@ test:
 	qemu-system-x86_64 -machine pc -m 512M -hda KittyyOS.iso -d int,cpu -no-reboot
 
 nolog:
-	qemu-system-x86_64 -enable-kvm -cpu qemu64 -monitor stdio -machine pc -m 500M -hda KittyyOS.iso -no-reboot
+	qemu-system-x86_64 -machine pc -m 512M -hda KittyyOS.iso
 
 ahci:
 	qemu-system-x86_64 -machine q35 -m 500M -drive file=build/fat.img,format=raw,if=none,id=disk0 -device ich9-ahci,id=ahci -device ide-hd,drive=disk0,bus=ahci.2 -device e1000,netdev=net0 -netdev user,id=net0
 
 uefi:
 	qemu-system-x86_64 -machine q35 -m 500M -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd build/fat.img
+
+update:
+	git add .
+	git commit -m "Update KittyyOS"
+	git push

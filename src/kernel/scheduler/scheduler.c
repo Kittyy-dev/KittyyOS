@@ -26,7 +26,7 @@
 #include <devfs.h>
 #include <partition.h>
 #include <fat32.h>
-
+#include <tsc.h>
 
 static volatile bool scheduler_ready = false;
 

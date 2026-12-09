@@ -162,20 +162,21 @@ bool vfs_delete(vfs_node_t *node) {
 
     vfs_node_t *parent = node->parent;
 
+    vfs_node_t **link = &parent->children;
+
+    while (*link && *link != node) {
+        link = &(*link)->next;
+    }
+
+    if (!*link) {
+        return false;
+    }
+
     if (!node->fs->delete(node)) {
         return false;
     }
 
-    vfs_node_t **link = &parent->children;
-
-    while (*link) {
-        if (*link == node) {
-            *link = node->next;
-            break;
-        }
-
-        link = &(*link)->next;
-    }
+    *link = node->next;
 
     kfree(node->name);
     kfree(node);
