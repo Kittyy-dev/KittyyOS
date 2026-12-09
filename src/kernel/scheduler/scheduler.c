@@ -20,6 +20,13 @@
 #include <panic.h>
 #include <gdt.h>
 #include <config_kernel.h>
+#include <storage.h>
+#include <fat12.h>
+#include <ramfs.h>
+#include <devfs.h>
+#include <partition.h>
+#include <fat32.h>
+
 
 static volatile bool scheduler_ready = false;
 
@@ -586,6 +593,61 @@ struct task *task_create(task_entry_t entry) {
 
 
 void systemmanager() {
+    // Devfs
+    vfs_register(&devfs);
+    vfs_node_t *dev_dir = vfs_mkdir(vfs_root, "dev");
+    if (!dev_dir) {
+        log_error("Failed to create /dev!\n");
+        return;
+    }
+
+    if (!vfs_mount("/dev", "devfs")) {
+        log_error("Failed to mount DevFS");
+        return;
+    }
+
+    devfs_init();
+    log_kernel("DevFS mounted!\n");
+
+    // tmp fs
+    vfs_register(&ramfs_fs);
+    vfs_mkdir(vfs_root, "tmp");
+    vfs_mount("/tmp", "ramfs");
+    log_kernel("TmpFS mounted!\n");
+
+    // Root
+    vfs_register(&fat32_fs);
+
+    char device_path_root[64];
+
+    snprintf(device_path_root, sizeof(device_path_root), "/dev/%s", g_root_partition->block.name);
+
+    if (fat32_mount(device_path_root, "/")) {
+        log_kernel("FAT32 mount successful!\n");
+    } else {
+        log_kernel("FAT32 mount failed!\n");
+    }    
+
+    if (vfs_root) {
+        log_kernel("FAT32 mounted!\n");
+    } else {
+        log_error("FAT32 not mounted!\n");
+    }
+
+    // Boot
+    vfs_mkdir(vfs_root, "boot");
+    vfs_register(&fat12_fs);
+    
+    char device_path_boot[64];
+
+    snprintf(device_path_boot, sizeof(device_path_boot), "/dev/%s", g_boot_partition->block.name);
+
+    if (fat12_mount(device_path_boot, "/boot")) {
+        log_kernel("FAT12 mount successful!\n");
+    } else {
+        log_kernel("FAT12 mount failed!\n");
+    }
+
     proc_init();
 
     while (1) {
@@ -634,7 +696,7 @@ void log_task(void) {
 }
 
 void SystemModuleLauncher(void) {
-    log_kernel("launcher: start\n");
+    log_kernel("Launcher: start\n");
 
     bool saw_shell = false;
     bool saw_logs = false;
@@ -653,7 +715,7 @@ void SystemModuleLauncher(void) {
         yield();
     }
 
-    log_kernel("launcher: apply\n");
+    log_kernel("Launcher: apply\n");
     autostart_apply();
 
     while (1) {

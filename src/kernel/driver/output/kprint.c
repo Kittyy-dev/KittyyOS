@@ -104,6 +104,41 @@ void log_tty_write(const char *prefix, const char *str) {
 void kprint(const char *s) {
     const char *start = s;
 
+    while (*s) {
+
+        uint8_t code = (uint8_t)*s;
+
+        if (boot_info->video_mode == VIDEO_MODE_FB) {
+            if (code >= 0x01 && code <= 0x08) {
+                FB_DEFAULT_FG = fb_dark_colors[code - 1];
+                s++;
+                continue;
+            }
+
+            if (code >= 0x11 && code <= 0x18) {
+                FB_DEFAULT_FG = fb_bright_colors[code - 0x11];
+                s++;
+                continue;
+            }
+
+            kputc(*s++);
+        } else if (boot_info->video_mode == VIDEO_MODE_TEXT) {
+            if (code >= 0x01 && code <= 0x08) {
+                DEFAULT_COLOR = vga_colors[code - 1];
+                s++;
+                continue;
+            }
+            
+            if (code >= 0x11 && code <= 0x18) {
+                DEFAULT_COLOR = vga_colors[code - 0x11 + 8];
+                s++;
+                continue;
+            }
+
+            vga_putc(*s++);
+        }
+    }
+
     log_tty_write(WHITE, start);
 }
 
