@@ -1,13 +1,8 @@
-; KittyyOS Copyright(C)
-; Stage1 Bootloader
+bits 16
+org 0x7C00
 
-[org 0x7C00] ; Offset
-[bits 16] ; 16 Bit Code
-
-DAP_ADDR equ 0x0200 ; DAP ADDR = 0x0200
-
-start: ; Code entry
-    cli ; Clear interrupts and BIOS shit
+start:
+    cli
     xor ax, ax
     mov ax, 0x07C0
     mov ds, ax
@@ -15,59 +10,55 @@ start: ; Code entry
     mov ss, ax
     mov sp, 0x7C00
 
-    mov [boot_drive], dl ; Variable to move dl into stage2
+    mov [0x7C80], dl
+    mov si, 0x0081
 
-    mov si, msg - $$ ; Put the msg in si to print si
-
-.print_loop: ; Print function
+.print:
     lodsb
     cmp al, 0
-    je .done
+    je .print_done
     mov ah, 0x0E
     mov bh, 0
-    mov bl, 0x02
+    mov bl, 2
     int 0x10
-    jmp .print_loop
+    jmp .print
 
-.done: ; If printing is done 
-    mov ax, 0x0800      
+.print_done:
+    mov ax, 0x0800
     mov es, ax
-    xor bx, bx          
-    xor si, si
+    xor bx, bx
+    xor bp, bp
 
-    ; mov si, 0        
-
-.read_loop: ; Loop to read more sectors than 1
-    mov byte [DAP_ADDR], 16     
-    mov byte [DAP_ADDR+1], 0    
-    mov word [DAP_ADDR+2], 1    
-    mov word [DAP_ADDR+4], bx   
-    mov word [DAP_ADDR+6], es   
-
-    mov ax, si
+.read_loop:
+    mov byte [0x0200], 0x10
+    mov byte [0x0201], 0x00
+    mov word [0x0202], 1
+    mov [0x0204], bx
+    mov [0x0206], es
+    mov ax, bp
     add ax, 3
-    mov [DAP_ADDR+8], ax      
-    mov word [DAP_ADDR+10], 0    
-    mov dword [DAP_ADDR+12], 0   
+    mov [0x0208], ax
+    mov word [0x020A], 0
+    mov dword [0x020C], 0
 
-    mov ah, 0x42            
-    mov [boot_drive], dl
-    mov si, DAP_ADDR
+    mov ah, 0x42
+    mov [0x7C80], dl
+    mov si, 0x0200
     int 0x13
-    jc disk_error
 
-    add bx, 512             
-    inc si
-    cmp si, 104       
+    add bx, 0x0200
+    inc bp
+    cmp bp, 0x68
     jl .read_loop
 
     jmp 0x0800:0x0000
 
-disk_error: ; If Error this function prints E
-    mov ah, 0x0E
-    mov al, 'E'
-    int 0x10
-    hlt
+times 0x80 - ($ - $$) db 0
+db 0
+msg:
+    db "Welcome to LambdaOS64!", 0x0D, 0x0A, 0x0D, 0x0A, 0
+    db "r", 0x0D, 0x0A, 0x0D, 0x0A, 0
 
-boot_drive: db 0 ; Uninitialized Variable for dl 
-msg: db "KittyyOS BIOS Bootloader: Loading Kernel...", 0x0D, 0x0A, 0x0D, 0x0A, 0 ; Hello Msg
+times 0x1B8 - ($ - $$) db 0
+dd 0xC25877E2
+dw 0
