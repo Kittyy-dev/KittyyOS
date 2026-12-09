@@ -165,7 +165,7 @@ fat12_find_partition:
 
 .next:
     add si, 16
-    loop .next
+    loop .next_partition
 
     ; No FAT12 partition found
     mov si, msg_fat_partition_error
@@ -252,21 +252,18 @@ fat12_read_root:
     xor ax, ax
     mov es, ax
 
-    ; 1 Root-Sector
-    mov word [DAP_FAT + 2], 1
+    mov ax, [fat_root_sectors]
+    mov [DAP_FAT + 2], ax
+    mov word [DAP_FAT + 4], 0
+    mov word [DAP_FAT + 6], 0x1000
 
-    ; Buffer = 0000:4500
-    mov word [DAP_FAT + 4], FAT_ROOT_BUF
-    mov word [DAP_FAT + 6], 0
-
-    ; Root-Start LBA
     mov eax, [fat_root_start]
     mov [DAP_FAT + 8], eax
 
+    mov dl, [boot_drive]
     mov si, DAP_FAT
     mov ah, 0x42
     int 0x13
-
     jc .error_read
 
     pop es
@@ -293,11 +290,12 @@ fat12_find_kernel:
     push di
     push es
 
-    xor ax, ax
+    ; Root Directory liegt bei 1000:0000
+    mov ax, 0x1000
     mov es, ax
 
-    mov si, FAT_ROOT_BUF
-    mov cx, 16
+    xor si, si
+    mov cx, [fat_root_entries]
 
 .next_entry:
     ; 0x00 = No entries
@@ -389,9 +387,11 @@ fat12_load_kernel:
     mov word [DAP_FAT + 6], 0
 
     mov eax, [fat_partition_start]
-    add eax, 1
+    movzx edx, word [fat_reserved_sectors]
+    add eax, edx
     mov [DAP_FAT + 8], eax
 
+    mov dl, [boot_drive]
     mov si, DAP_FAT
     mov ah, 0x42
     int 0x13
@@ -1147,7 +1147,7 @@ msg_fat_table_error: db "FAT Table read error!", 13, 10, 0
 msg_kernel_read_error: db "Kernel read error!", 13, 10, 0
 msg_fat_ok: db "FAT12 opended!", 13, 10, 0
 msg_fat_partition_error: db "No FAT12 partition!", 13, 10, 0
-msg_kernel_not_found: db "kernel.elf not found!", 13, 10, 0
+msg_kernel_not_found: db "KERNEL.ELF not found!", 13, 10, 0
 
 ; FAT
 fat_bytes_per_sector:    dw 0

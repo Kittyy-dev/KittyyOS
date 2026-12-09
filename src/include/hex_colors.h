@@ -1,8 +1,3 @@
-/*
-KittyyOS Copyright(C)
-DOS-Colors Header
-*/
-
 #define VGA_BLACK        0x00
 #define VGA_BLUE         0x01
 #define VGA_GREEN        0x02

@@ -147,11 +147,11 @@ void check_video_mode(void) {
         fb_init();
 
         fb_clear_screen();
-        kprint("Copyright (C) KittyyOS\n");
+        kprint("Copyright (C) LambdaOS64\n");
         kprint("Using FB Mode!\n");
     } else if (boot_info->video_mode == VIDEO_MODE_TEXT) {
         clear_screen();
-        kprint("Copyright (C) KittyyOS\n");
+        kprint("Copyright (C) LambdaOS64\n");
         kprint("Using VGA Textmode!\n");
     }
 }

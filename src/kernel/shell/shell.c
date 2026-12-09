@@ -1018,7 +1018,7 @@ void shell_run(void) {
     tty_clear(terminal);
     keyboard_enabled = true;
 
-    vfs_write(tty1, "Welcome to KittyyOS!\n", 21);
+    vfs_write(tty1, "Welcome to LambdaOS64!\n", 23);
 
     shell_ready = true;
 

@@ -69,7 +69,7 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable
 
     // efi_set_color(system_table, EFI_WHITE, EFI_BLACK);
 
-    efi_print(SystemTable, EFI_COLOR_WHITE "Copyright (C) KittyyOS\r\n");
+    efi_print(SystemTable, EFI_COLOR_WHITE "Copyright (C) LambdaOS64\r\n");
     
     EFI_FILE_PROTOCOL *Root = 0;
 

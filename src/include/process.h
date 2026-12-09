@@ -1,8 +1,3 @@
-/*
-KittyyOS Copyright(C)
-Process Manager
-*/
-
 #ifndef PROCESS_H
 #define PROCESS_H
 

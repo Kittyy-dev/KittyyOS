@@ -1,8 +1,3 @@
-/*
-KittyyOS Copyright(C)
-IDT Header file
-*/
-
 #pragma once
 #include <stdint.h>
 

@@ -1,5 +1,3 @@
-// KittyyOS Copyright(C) OPSEC LEVEL = UNTER DAS OS
-
 #include "hhdm.h"
 #include <partition.h>
 #include <stdint.h>

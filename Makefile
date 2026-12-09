@@ -31,9 +31,10 @@ bootloader:
 
 	@echo "Writing Bootloader into Image..."
 
-	@sudo dd if=build/mbr.bin of=build/fat.img bs=512 seek=0 conv=notrunc
+	@sudo dd if=build/stage1.bin of=build/fat.img bs=446 count=1 conv=notrunc
 	@sudo dd if=build/stage2.bin of=build/fat.img bs=512 seek=3 conv=notrunc
 	
+uefi_boot:
 	@echo "Compiling UEFI Bootloader"
 
 	@$(UEFI_CC) $(UEFI_CFLAGS) -c src/efi/efi.c -o build/bootloader/object/efi.o
@@ -133,37 +134,25 @@ kernel:
 
 	sudo losetup -fP build/fat.img 
 
-	sudo mount /dev/loop0p1 /mnt
-	sudo cp build/BOOTX64.EFI /mnt/EFI/BOOT/
+	sudo mount /dev/loop0p2 /mnt
 	sudo cp build/kernel.elf /mnt/
 	sudo umount /mnt
 
-	sudo losetup -d /dev/loop0p1
+	sudo losetup -d /dev/loop0
 
 fat:
-	@sudo dd if=/dev/zero of=build/fat.img bs=1M count=64
-	@sudo losetup -fP build/fat.img
+	truncate -s 100M build/fat.img
 
-	@sudo cfdisk /dev/loop0
+	parted -s build/fat.img mklabel msdos
+	parted -s build/fat.img mkpart primary fat32 1MiB 65MiB
+	parted -s build/fat.img mkpart primary fat16 65MiB 81MiB
 
-	@sudo mkfs.fat -F 12 /dev/loop0p1
+	sfdisk --part-type build/fat.img 1 c
+	sfdisk --part-type build/fat.img 2 1
 
-	@sudo mkfs.fat -F 32 /dev/loop0p2
-
-	@sudo losetup -d /dev/loop0
-
-	@sudo dd if=build/stage1.bin of=build/fat.img bs=512 count=1 conv=notrunc
-
-	@sudo dd if=build/stage2.bin of=build/fat.img bs=512 seek=3 conv=notrunc
-
-	@sudo losetup -fP build/fat.img
-
-	@sudo dd if=build/kernel.bin of=build/fat.img seek=2085 conv=notrunc
-
-	@sudo losetup -d /dev/loop0
-
-iso:
-	cp build/fat.img KittyyOS.iso
+	mkfs.fat -F 32 -n LAMBDAOS64 --offset 2048 build/fat.img 65536
+	mkfs.fat -F 12 -n LAMBDABOOT --offset 133120 build/fat.img 16384
+	
 
 test:
 	qemu-system-x86_64 -machine pc -m 512M -hda KittyyOS.iso -d int,cpu -no-reboot
@@ -179,5 +168,5 @@ uefi:
 
 update:
 	git add .
-	git commit -m "Update KittyyOS"
+	git commit -m "Update"
 	git push
